@@ -50,40 +50,84 @@ function isPersistedFanTable(
   return validateFanTable(value) === null;
 }
 
-function isPersistedState(value: unknown): value is PersistedState {
-  if (!value || typeof value !== "object") {
-    return false;
-  }
-
-  const object = value as Record<string, unknown>;
-
-  return (
-    isPersistedFanTable(object.cpuFanTable) &&
-    isPersistedFanTable(object.gpuFanTable) &&
-    typeof object.gpuBoost === "boolean" &&
-    validatePowerLimits(object.pl1, object.pl2) === null &&
-    typeof object.doFixedSpeed === "boolean" &&
-    validateFixedPercentage(object.fixedPercentage) === null
-  );
-}
-
 function loadPersistedState(): PersistedState {
   try {
     const parsed: unknown = JSON.parse(
       readFileSync(CONFIG_FILE, { encoding: "utf8" }),
     );
 
-    if (isPersistedState(parsed)) {
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      const object = parsed as Record<string, unknown>;
+      const defaults = structuredClone(DEFAULT_PERSISTED_STATE);
+      const invalidFields: string[] = [];
+
+      let cpuFanTable = defaults.cpuFanTable;
+      if (isPersistedFanTable(object.cpuFanTable)) {
+        cpuFanTable = object.cpuFanTable;
+      } else {
+        invalidFields.push("cpuFanTable");
+      }
+
+      let gpuFanTable = defaults.gpuFanTable;
+      if (isPersistedFanTable(object.gpuFanTable)) {
+        gpuFanTable = object.gpuFanTable;
+      } else {
+        invalidFields.push("gpuFanTable");
+      }
+
+      let gpuBoost = defaults.gpuBoost;
+      if (typeof object.gpuBoost === "boolean") {
+        gpuBoost = object.gpuBoost;
+      } else {
+        invalidFields.push("gpuBoost");
+      }
+
+      let pl1 = defaults.pl1;
+      let pl2 = defaults.pl2;
+      if (validatePowerLimits(object.pl1, object.pl2) === null) {
+        pl1 = object.pl1 as number;
+        pl2 = object.pl2 as number;
+      } else {
+        invalidFields.push("pl1/pl2");
+      }
+
+      let doFixedSpeed = defaults.doFixedSpeed;
+      if (typeof object.doFixedSpeed === "boolean") {
+        doFixedSpeed = object.doFixedSpeed;
+      } else {
+        invalidFields.push("doFixedSpeed");
+      }
+
+      let fixedPercentage = defaults.fixedPercentage;
+      if (validateFixedPercentage(object.fixedPercentage) === null) {
+        fixedPercentage = object.fixedPercentage as number;
+      } else {
+        invalidFields.push("fixedPercentage");
+      }
+
+      // Preserve independently valid settings when a single field is invalid
+      // (for example when upgrading a legacy config whose curve or power
+      // limits no longer meet tightened safety bounds).
+      if (invalidFields.length === 6) {
+        console.warn(
+          "[State] Corrupt or invalid config detected, using defaults.",
+        );
+      } else if (invalidFields.length > 0) {
+        console.warn(
+          `[State] Invalid config field(s) (${invalidFields.join(", ")}) reset to defaults; preserved remaining valid settings.`,
+        );
+      }
+
       // Capabilities describe this running machine, never a saved config.
       // Whitelist settings so old or hand-edited files cannot inject them.
       return {
-        cpuFanTable: parsed.cpuFanTable,
-        gpuFanTable: parsed.gpuFanTable,
-        gpuBoost: parsed.gpuBoost,
-        pl1: parsed.pl1,
-        pl2: parsed.pl2,
-        doFixedSpeed: parsed.doFixedSpeed,
-        fixedPercentage: parsed.fixedPercentage,
+        cpuFanTable,
+        gpuFanTable,
+        gpuBoost,
+        pl1,
+        pl2,
+        doFixedSpeed,
+        fixedPercentage,
       };
     }
 

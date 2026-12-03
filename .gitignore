@@ -13,6 +13,7 @@ dist
 .hoplite/archive/
 /playwright-report/
 /test-results/
+.vitest/
 
 # Python development/test runner bytecode
 __pycache__/

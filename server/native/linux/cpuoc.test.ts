@@ -291,6 +291,60 @@ describe("linux RAPL CPUOC adapter", () => {
     },
   );
 
+  it.each([
+    ["an unknown constraint name", ["long_term", "peak_power"]],
+    ["only an unknown constraint name", ["peak_power", ""]],
+    ["duplicate long_term names", ["long_term", "long_term"]],
+    ["duplicate short_term names", ["short_term", "short_term"]],
+  ])(
+    "rejects a RAPL zone with %s and falls back to a healthy zone",
+    async (_label, badNames) => {
+      const fallback = "/sys/class/powercap/intel-rapl:0";
+      values.set(`${root}/constraint_0_name`, badNames[0] ?? "");
+      values.set(`${root}/constraint_1_name`, badNames[1] ?? "");
+      values.set(`${fallback}/constraint_0_power_limit_uw`, "37000000");
+      values.set(`${fallback}/constraint_1_power_limit_uw`, "106000000");
+      values.set(`${fallback}/constraint_0_name`, "long_term");
+      values.set(`${fallback}/constraint_1_name`, "short_term");
+      values.set(`${fallback}/enabled`, "1");
+      const cpuoc = await import("./cpuoc");
+      await cpuoc.tune(37, 106);
+      expect(writes).toEqual([
+        {
+          path: `${fallback}/constraint_0_power_limit_uw`,
+          data: "37000000",
+        },
+        {
+          path: `${fallback}/constraint_1_power_limit_uw`,
+          data: "106000000",
+        },
+      ]);
+    },
+  );
+
+  it("skips a RAPL zone whose power-limit files are unreadable or malformed", async () => {
+    const fallback = "/sys/class/powercap/intel-rapl:0";
+    unreadablePaths.add(`${root}/constraint_1_power_limit_uw`);
+    values.set(`${fallback}/constraint_0_power_limit_uw`, "37000000");
+    values.set(`${fallback}/constraint_1_power_limit_uw`, "106000000");
+    values.set(`${fallback}/constraint_0_name`, "long_term");
+    values.set(`${fallback}/constraint_1_name`, "short_term");
+    values.set(`${fallback}/enabled`, "1");
+    const cpuoc = await import("./cpuoc");
+    await cpuoc.tuneInit();
+    await cpuoc.tune(37, 106);
+    expect(writes).toEqual([
+      {
+        path: `${fallback}/constraint_0_power_limit_uw`,
+        data: "37000000",
+      },
+      {
+        path: `${fallback}/constraint_1_power_limit_uw`,
+        data: "106000000",
+      },
+    ]);
+  });
+
   it("rejects unsupported hardware and invalid watt limits without writes", async () => {
     const cpuoc = await import("./cpuoc");
     await expect(cpuoc.tune(NaN, 106)).rejects.toThrow(RangeError);

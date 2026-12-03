@@ -7,7 +7,10 @@ import {
 } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { useRef } from "react";
-import { MAX_FAN_TABLE_ENTRIES } from "../../../common/validation";
+import {
+  MAX_EMERGENCY_FAN_TEMP,
+  MAX_FAN_TABLE_ENTRIES,
+} from "../../../common/validation";
 import type { FanTableItems } from "./FanTable";
 import { fanTableInsertionTemperature } from "../utils/fanTable";
 
@@ -165,13 +168,13 @@ export function FanTableEditor({
         disabled={
           disabled ||
           value.length >= MAX_FAN_TABLE_ENTRIES ||
-          Number(value.at(-1)?.[0] ?? 0) >= 110
+          Number(value.at(-1)?.[0] ?? 0) >= MAX_EMERGENCY_FAN_TEMP
         }
         onClick={() => {
           const last = value.at(-1);
           const previousTemperature = Number(last?.[0] ?? 0);
           const temperature = Number.isFinite(previousTemperature)
-            ? Math.min(110, previousTemperature + 1)
+            ? Math.min(MAX_EMERGENCY_FAN_TEMP, previousTemperature + 1)
             : 0;
           onChange([
             ...value,

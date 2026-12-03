@@ -295,38 +295,106 @@ describe("state config loading", () => {
 
   it.each([
     [
-      "non-ascending temperatures",
+      "non-ascending CPU temperatures",
       {
         cpuFanTable: [
           [90, 100],
           [40, 15],
         ],
       },
+      "cpuFanTable",
+      { cpuFanTable: DEFAULT_CPU_TABLE },
     ],
-    ["an empty table", { gpuFanTable: [] }],
-    ["out-of-range speeds", { cpuFanTable: [[40, 150]] }],
-    ["out-of-range temperatures", { gpuFanTable: [[-10, 15]] }],
-    ["out-of-range fixed percentage", { fixedPercentage: 150 }],
-    ["out-of-range PL1 power limit", { pl1: 250 }],
-    ["negative PL2 power limit", { pl2: -5 }],
-    ["non-boolean doFixedSpeed", { doFixedSpeed: "yes" }],
-  ] as [string, Record<string, unknown>][])(
-    "falls back to defaults for %s",
-    async (_label, override) => {
+    [
+      "legacy CPU curve ending above 90°C",
+      {
+        cpuFanTable: [
+          [40, 15],
+          [93, 100],
+        ],
+      },
+      "cpuFanTable",
+      { cpuFanTable: DEFAULT_CPU_TABLE },
+    ],
+    [
+      "an empty GPU table",
+      { gpuFanTable: [] },
+      "gpuFanTable",
+      { gpuFanTable: DEFAULT_GPU_TABLE },
+    ],
+    [
+      "out-of-range CPU speeds",
+      { cpuFanTable: [[40, 150]] },
+      "cpuFanTable",
+      { cpuFanTable: DEFAULT_CPU_TABLE },
+    ],
+    [
+      "out-of-range GPU temperatures",
+      { gpuFanTable: [[-10, 15]] },
+      "gpuFanTable",
+      { gpuFanTable: DEFAULT_GPU_TABLE },
+    ],
+    [
+      "out-of-range fixed percentage",
+      { fixedPercentage: 150 },
+      "fixedPercentage",
+      { fixedPercentage: 50 },
+    ],
+    [
+      "legacy out-of-range PL1 power limit",
+      { pl1: 10 },
+      "pl1/pl2",
+      { pl1: 37, pl2: 106 },
+    ],
+    [
+      "out-of-range PL1 power limit",
+      { pl1: 250 },
+      "pl1/pl2",
+      { pl1: 37, pl2: 106 },
+    ],
+    ["negative PL2 power limit", { pl2: -5 }, "pl1/pl2", { pl1: 37, pl2: 106 }],
+    [
+      "non-boolean doFixedSpeed",
+      { doFixedSpeed: "yes" },
+      "doFixedSpeed",
+      { doFixedSpeed: false },
+    ],
+  ] as [string, Record<string, unknown>, string, Record<string, unknown>][])(
+    "resets only %s to defaults while preserving other valid settings",
+    async (_label, override, fieldName, expectedReset) => {
       mockConfigFile(JSON.stringify({ ...VALID_CONFIG, ...override }));
 
       const { state } = await importState();
 
-      expect(state.cpuFanTable).toEqual(DEFAULT_CPU_TABLE);
-      expect(state.gpuFanTable).toEqual(DEFAULT_GPU_TABLE);
-      expect(state.fixedPercentage).toBe(50);
-      expect(state.doFixedSpeed).toBe(false);
-      expect(state.gpuBoost).toBe(true);
+      expect(state).toMatchObject({
+        ...VALID_CONFIG,
+        ...expectedReset,
+        protocolVersion: "1.1",
+      });
       expect(console.warn).toHaveBeenCalledWith(
-        "[State] Corrupt or invalid config detected, using defaults.",
+        `[State] Invalid config field(s) (${fieldName}) reset to defaults; preserved remaining valid settings.`,
       );
     },
   );
+
+  it.each([
+    ["empty object", "{}"],
+    ["JSON array", "[]"],
+    ["JSON null", "null"],
+  ])("falls back to all defaults for %s", async (_label, content) => {
+    mockConfigFile(content);
+
+    const { state } = await importState();
+
+    expect(state.cpuFanTable).toEqual(DEFAULT_CPU_TABLE);
+    expect(state.gpuFanTable).toEqual(DEFAULT_GPU_TABLE);
+    expect(state.fixedPercentage).toBe(50);
+    expect(state.doFixedSpeed).toBe(false);
+    expect(state.gpuBoost).toBe(true);
+    expect(console.warn).toHaveBeenCalledWith(
+      "[State] Corrupt or invalid config detected, using defaults.",
+    );
+  });
 
   it("falls back to defaults for unparseable config files", async () => {
     mockConfigFile("{not json");

@@ -659,7 +659,7 @@ test("fan row controls cannot insert duplicate floating-point temperatures", asy
     cpuFanTable: [
       [0, 15],
       [Number.MIN_VALUE, 50],
-      [90, 100],
+      [88, 100],
     ],
   });
   await expect(
@@ -668,7 +668,7 @@ test("fan row controls cannot insert duplicate floating-point temperatures", asy
   await page
     .getByRole("button", { name: "Append CPU fan curve row", exact: true })
     .click();
-  await expect(page.getByLabel("CPU temperature for row 4")).toHaveValue("91");
+  await expect(page.getByLabel("CPU temperature for row 4")).toHaveValue("89");
   await page
     .getByRole("button", { name: "Add CPU row before row 4", exact: true })
     .focus();
@@ -677,7 +677,11 @@ test("fan row controls cannot insert duplicate floating-point temperatures", asy
     page.getByRole("button", { name: "Add CPU row before row 5", exact: true }),
   ).toBeFocused();
   const originalRow = page.getByLabel("CPU temperature for row 5");
-  await expect(originalRow).toHaveValue("91");
+  await expect(originalRow).toHaveValue("89");
+  await originalRow.fill("90");
+  await expect(
+    page.getByRole("button", { name: "Append CPU fan curve row", exact: true }),
+  ).toBeDisabled();
   await originalRow.fill("2");
   await expect(originalRow).toBeFocused();
   await expect(originalRow).toHaveValue("2");
@@ -950,6 +954,51 @@ test("sensor failure alert names the fail-hot policy", async ({ page }) => {
     },
   });
   await expect(page.getByText(/fail-hot/)).toBeVisible();
+  expect(server.errors).toEqual([]);
+});
+
+test("sensor failure alert describes retained speed in nonzero fixed mode", async ({
+  page,
+}) => {
+  const server = await backend(page, {
+    doFixedSpeed: true,
+    fixedPercentage: 25,
+  });
+  server.send({
+    kind: "fancontrolactivity",
+    data: {
+      appliedSpeed: 25,
+      avgCPUTemp: 60,
+      avgGPUTemp: 55,
+      target: 25,
+      sensorFailure: true,
+    },
+  });
+  await expect(
+    page.getByText(/Fixed mode retains your configured fan speed/),
+  ).toBeVisible();
+  expect(server.errors).toEqual([]);
+});
+
+test("clearing a saved zero fan-table field enables Reload", async ({
+  page,
+}) => {
+  const server = await backend(page, {
+    cpuFanTable: [
+      [0, 0],
+      [88, 100],
+    ],
+  });
+  const curves = page.getByRole("form", { name: "Automatic fan curves" });
+  const temperature = page.getByLabel("CPU temperature for row 1");
+  const reload = curves.getByRole("button", { name: "Reload" });
+  await expect(reload).toBeDisabled();
+  await temperature.fill("");
+  await expect(reload).toBeEnabled();
+  await reload.click();
+  await expect(temperature).toHaveValue("0");
+  await expect(reload).toBeDisabled();
+  expect(server.requests).toEqual([]);
   expect(server.errors).toEqual([]);
 });
 

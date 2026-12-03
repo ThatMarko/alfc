@@ -15,6 +15,7 @@ permissions:
 jobs:
   build-linux:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
@@ -113,6 +114,7 @@ jobs:
 
   build-windows:
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
@@ -162,6 +164,11 @@ jobs:
       - name: Download WinSW
         run: |
           Invoke-WebRequest -Uri "https://github.com/winsw/winsw/releases/download/v2.12.0/WinSW-x64.exe" -OutFile "WinSW-x64.exe"
+          $expected = "05b82d46ad331cc16bdc00de5c6332c1ef818df8ceefcd49c726553209b3a0da"
+          $actual = (Get-FileHash -Algorithm SHA256 -Path "WinSW-x64.exe").Hash.ToLowerInvariant()
+          if ($actual -ne $expected) {
+            throw "WinSW-x64.exe SHA-256 mismatch: expected $expected, got $actual"
+          }
 
       - name: Get version from tag
         id: version
@@ -237,6 +244,7 @@ jobs:
   publish:
     needs: [build-linux, build-windows]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:

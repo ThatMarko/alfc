@@ -70,6 +70,16 @@ Item {
     // sensorFailure is absent on protocol 1.0 servers — treated as false
     readonly property bool sensorFailure: hasTelemetrySnapshot
         && safeActivity.sensorFailure === true
+    readonly property bool criticalThermalOverride: hasTelemetrySnapshot
+        && !sensorFailure
+        && Math.max(safeActivity.avgCPUTemp, safeActivity.avgGPUTemp) >= 95
+    readonly property bool fixedZeroSensorOverride: hasTelemetrySnapshot
+        && fixedModeEnabled
+        && sensorFailure
+        && safeState.fixedPercentage === 0
+        && Math.round(safeActivity.target) > 0
+    readonly property bool fixedOverrideActive: (criticalThermalOverride || fixedZeroSensorOverride)
+        && Math.round(safeActivity.target) !== safeState.fixedPercentage
     readonly property bool restartRequired: hasState && safeState.restartRequired === true
     readonly property bool showHorizontalPanelDetails: !iconOnly
         && !verticalPanel
@@ -132,10 +142,10 @@ Item {
 
         if (fixedModeEnabled) {
             // The backend can override a fixed preset: at or above 95°C, or
-            // a failed sensor with fixed 0%. Show the commanded target
-            // instead of claiming the preset is in effect.
-            if (hasTelemetrySnapshot
-                    && Math.round(safeActivity.target) !== safeState.fixedPercentage) {
+            // a failed sensor with fixed 0%. Show the commanded target only
+            // for those actual override conditions, not transient mismatches
+            // while a new preset or mode change awaits the next telemetry tick.
+            if (fixedOverrideActive) {
                 return i18n("Fixed %1% — override %2%",
                     safeState.fixedPercentage, Math.round(safeActivity.target))
             }

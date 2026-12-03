@@ -76,8 +76,8 @@ intact, with project/reporting links clarified.
 
 ## Pre-merge toolchain and repeatable checks
 
-Bun 1.4.3 was confirmed as the latest stable npm release during this audit and
-is pinned by the package manager and workflows. Node.js 24.11 or newer within major 24 runs development
+Bun 1.4.3 was confirmed as the latest stable npm release during the 2026-10-14
+audit (later updated to Bun 1.4.4 in `package.json` and workflows). Node.js 24.11 or newer within major 24 runs development
 tooling; production executables embed Bun. The root Node engine matches the
 major 24 used by CI. Node-shebang CLIs retain Node execution under `bun run`/`bunx`.
 A forced-Bun test probe fails at the current whole-global fixture replacement;
@@ -109,7 +109,7 @@ obsolete ESLint declaration packages are removed. Node declarations track the
 supported Node 24 line (24.19.2), not the unrelated latest Node major. The
 post-upgrade `bun outdated --recursive` check lists only the intentionally
 deferred TypeScript major and Node 26 declarations outside the supported runtime
-line. The advisory audit reports no vulnerabilities across 293 packages.
+line. The 2026-10-14 advisory audit reported no vulnerabilities across 293 packages (later lockfile updates refresh `bun.lock` and re-run `bun audit`).
 The subsequent registry check found the compatible React lint-plugin 5.27.0
 release; its Node/peer requirements were checked before updating the manifest
 and lockfile.

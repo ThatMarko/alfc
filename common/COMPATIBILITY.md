@@ -82,7 +82,9 @@ percentages `0..100`, including fractions, with non-decreasing speeds, at most
 16 entries, and a last entry reaching at least 85% by 90°C. These constraints are shared by the
 server, web UI, and widget. Errors use
 `INVALID_RANGE` or `INVALID_PAYLOAD`; `INVALID_DATA` and `INVALID_FAN_TABLE` are
-not emitted wire codes.
+not emitted wire codes. When loading a persisted configuration on upgrade,
+fields that fail these bounds reset individually to safe defaults while
+independently valid settings are preserved.
 
 A configuration acknowledgement and the paired-command result in telemetry have
 different meanings. Stored inactive percentages and curves can be accepted before
@@ -121,14 +123,14 @@ raw diagnostics catalog.
 
 ## Optional fields and evolution
 
-| Field                              | Current contract                                                                                                                                                                                  |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `State.protocolVersion`            | Required string; current server value `"1.1"`. Current clients require major 1, minor at least 1.                                                                                                 |
-| State capability booleans          | Optional in the wire type for older snapshots; current servers populate them from initialization/runtime status.                                                                                  |
-| `State.restartRequired`            | Optional runtime warning introduced in the current 1.1 implementation; never a saved preference.                                                                                                  |
+| Field                              | Current contract                                                                                                                                                                                                                                                                 |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `State.protocolVersion`            | Required string; current server value `"1.1"`. Current clients require major 1, minor at least 1.                                                                                                                                                                                |
+| State capability booleans          | Optional in the wire type for older snapshots; current servers populate them from initialization/runtime status.                                                                                                                                                                 |
+| `State.restartRequired`            | Optional runtime warning introduced in the current 1.1 implementation; never a saved preference.                                                                                                                                                                                 |
 | `FanControlActivity.sensorFailure` | Optional in the type; current control cycles emit a boolean. When true, temperatures are last-known. Fixed mode retains its chosen target (except 0%, which fails hot); automatic mode commands its highest configured target. At or above 95°C either mode commands full speed. |
-| `FanControlActivity.appliedSpeed`  | Number `0..100` or `null` when paired writes are unconfirmed.                                                                                                                                     |
-| Request/response `requestId`       | Optional for server acceptance, required by current clients for safe command correlation. Server pushes do not contain it.                                                                        |
+| `FanControlActivity.appliedSpeed`  | Number `0..100` or `null` when paired writes are unconfirmed.                                                                                                                                                                                                                    |
+| Request/response `requestId`       | Optional for server acceptance, required by current clients for safe command correlation. Server pushes do not contain it.                                                                                                                                                       |
 
 Before the first successful temperature collection, no activity with fabricated
 measurements is emitted. Afterwards sensor failures reuse the last real averages
