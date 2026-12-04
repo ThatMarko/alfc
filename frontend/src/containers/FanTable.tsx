@@ -22,6 +22,15 @@ function toItems(table: readonly (readonly [number, number])[]): FanTableItems {
   );
 }
 
+const DECIMAL_PATTERN = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+
+function matchesSavedNumber(raw: string, saved: number | undefined): boolean {
+  const trimmed = raw.trim();
+  return (
+    trimmed !== "" && DECIMAL_PATTERN.test(trimmed) && Number(trimmed) === saved
+  );
+}
+
 function draftMatchesState(
   draft: FanTableItems,
   table: readonly (readonly [number, number])[],
@@ -30,8 +39,8 @@ function draftMatchesState(
     draft.length === table.length &&
     draft.every(
       ([temperature, speed], index) =>
-        Number(temperature) === table[index]?.[0] &&
-        Number(speed) === table[index]?.[1],
+        matchesSavedNumber(temperature, table[index]?.[0]) &&
+        matchesSavedNumber(speed, table[index]?.[1]),
     )
   );
 }

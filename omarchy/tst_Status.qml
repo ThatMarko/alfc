@@ -71,7 +71,6 @@ Item {
         when: windowShown
         property var backend: null
         property var extra: null
-        property var tooltipServer: null
         property var launched: []
 
         function init() {
@@ -91,10 +90,8 @@ Item {
         function cleanup() {
             if (backend) backend.destroy()
             if (extra) extra.destroy()
-            if (tooltipServer) tooltipServer.destroy()
             backend = null
             extra = null
-            tooltipServer = null
             wait(10)
             compare(fixture.writes, 0)
             for (const connection of fixture.handlers) connection.destroy()
@@ -335,32 +332,22 @@ Item {
             verify(!backend.reconnectPending)
         }
         function test_widgetTooltipNotesCriticalTemperatureOverride() {
-            // The widget only connects to loopback port 5522, so this test
-            // serves its own endpoint there (the shared fixture uses an
-            // ephemeral port). If 5522 is already in use, the widget never
-            // becomes ready and this test fails instead of silently passing
-            // against a foreign backend.
-            const server5522 = Qt.createQmlObject(
-                'import QtWebSockets; WebSocketServer { host: "127.0.0.1"; port: 5522; listen: true; accept: true }',
-                fixture)
-            tests.tooltipServer = server5522
-            let peer5522 = null
-            server5522.clientConnected.connect(function(peer) {
-                peer5522 = peer
-                fixture.peers = fixture.peers.concat([peer])
-                fixture.handlers = fixture.handlers.concat([handler.createObject(fixture, { peer: peer })])
-                fixture.push(peer, "state", fixture.snapshot())
-            })
+            // Instantiate with an invalid external endpoint so the widget never
+            // opens port 5522 (which may be held by a running backend), then
+            // point its internal connection at the ephemeral fixture server.
             const widget = createTemporaryObject(widgetComponent, fixture, {
                 width: 200, height: 28,
-                settings: { serverUrl: "ws://127.0.0.1:5522/ws" }
+                settings: { serverUrl: "ws://invalid.example:5522/ws" }
             })
             verify(widget !== null)
             tests.extra = widget
+            const beforeConnections = fixture.connections
+            widget.connection.serverUrl = fixture.endpoint()
             tryCompare(widget.connection, "ready", true)
-            verify(peer5522 !== null)
-            peer5522.sendTextMessage(JSON.stringify({ kind: "fancontrolactivity",
-                data: { avgCPUTemp: 96, avgGPUTemp: 70, appliedSpeed: 100, target: 100 } }))
+            tryCompare(fixture, "connections", beforeConnections + 1)
+            fixture.push(fixture.lastPeer(), "fancontrolactivity", {
+                avgCPUTemp: 96, avgGPUTemp: 70, appliedSpeed: 100, target: 100
+            })
             tryCompare(widget.connection, "status", "online")
             verify(widget.tooltipText.indexOf("Critical temperature") >= 0)
             verify(widget.tooltipText.indexOf("100% emergency speed") >= 0)

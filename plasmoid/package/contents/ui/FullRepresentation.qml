@@ -566,11 +566,13 @@ PlasmaExtras.Representation {
                             ? Kirigami.Theme.textColor : Kirigami.Theme.disabledTextColor
                         subtitle: fullRoot.criticalThermalOverride
                             ? i18n("Emergency 100% — critical temperature")
-                            : (fullRoot.hasTelemetrySnapshot
-                                ? i18n("Target %1%", Math.round(fullRoot.safeActivity.target))
-                                : (fullRoot.telemetryUnavailable
-                                    ? i18n("Telemetry unavailable")
-                                    : i18n("Waiting for fan telemetry")))
+                            : (fullRoot.sensorFailure
+                                ? i18n("Sensor error — target %1%", Math.round(fullRoot.safeActivity.target))
+                                : (fullRoot.hasTelemetrySnapshot
+                                    ? i18n("Target %1%", Math.round(fullRoot.safeActivity.target))
+                                    : (fullRoot.telemetryUnavailable
+                                        ? i18n("Telemetry unavailable")
+                                        : i18n("Waiting for fan telemetry"))))
                     }
 
                     MetricTile {

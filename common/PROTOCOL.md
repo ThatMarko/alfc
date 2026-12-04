@@ -291,8 +291,9 @@ either configured curve. Fixed mode retains its selected target and retries
 unconfirmed writes even while sensors fail — except a fixed target of 0%,
 which fails hot to the highest configured target (at least 80%) instead of
 holding the fans stopped with unknown temperatures. At or above 95°C on either
-sensor, the controller commands full speed immediately in both modes, whatever
-the active curve or fixed target is.
+sensor (on any individual valid sample), the controller latches full speed
+immediately in both modes, overriding manual lower writes and holding through
+sensor failures until healthy readings drop below 90°C.
 
 On a failed collection, `sensorFailure: true` marks the temperatures as the last
 successful averages, not fresh measurements. Until the first successful

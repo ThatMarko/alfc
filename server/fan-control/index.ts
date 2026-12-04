@@ -15,10 +15,17 @@ const FIXED_MODE_SAMPLES_PER_CYCLE = 1;
 // close to typical mobile thermal limits, so it never overrides a curve
 // that is still ramping normally at 90°C.
 const CRITICAL_TEMP_C = 95;
+// Require a 5°C drop before releasing a latched critical override so
+// temperatures oscillating around 94–96°C cannot chatter fans in fixed mode.
+const CRITICAL_TEMP_RELEASE_C = 90;
+// Readings above 150°C (for example a 0xFF/255 EC read-error byte) cannot be
+// real silicon temperatures; treat them as sensor failures and fail hot.
+const MAX_PLAUSIBLE_TEMP_C = 150;
 const EMERGENCY_FAN_PERCENT = 100;
 // A fail-hot target must actually move air. Legacy configs can hold tables
 // whose fastest entry is far below this; the emergency path floors it.
 const MIN_EMERGENCY_FAN_PERCENT = 80;
+const RECOVERY_WRITE_WAIT = 1_000;
 
 let autoFanInterval: ReturnType<typeof setInterval> | null = null;
 let reinitInterval: ReturnType<typeof setInterval> | null = null;
@@ -36,6 +43,15 @@ let appliedFanPercentage: number | null = null;
 let manualWriteVersion = 0;
 let pendingManualWrites = 0;
 let requiresBiosRestore = false;
+// Track critical thermal latch and active sensor failure independently so a
+// recovery write or mode change never clears an active safety floor.
+let criticalThermalLatch = false;
+let sensorsFailing = false;
+// At most one deferred recovery write may remain queued behind a wedged native
+// sensor read so later cycles keep publishing sensorFailure telemetry without
+// stacking duplicate writes on the native queue.
+let pendingRecoveryWrite: { target: number; promise: Promise<boolean> } | null =
+  null;
 
 export function isFanControlRestoreRequired(): boolean {
   return requiresBiosRestore;
@@ -79,6 +95,9 @@ export function startFanControlShutdown() {
   isFanControlShuttingDown = true;
   fanControlRunId++;
   cleanupFanControlIntervals();
+  criticalThermalLatch = false;
+  sensorsFailing = false;
+  pendingRecoveryWrite = null;
 }
 
 export function fanPercentToSpeed(percent: number) {
@@ -120,6 +139,16 @@ export async function applyFixedFan(percent: number) {
   }
 }
 
+function effectiveFanPercent(requested: number): number {
+  if (criticalThermalLatch) {
+    return Math.max(requested, EMERGENCY_FAN_PERCENT);
+  }
+  if (sensorsFailing && requested === 0) {
+    return Math.max(highestFanTarget(), MIN_EMERGENCY_FAN_PERCENT);
+  }
+  return requested;
+}
+
 // Returns true when the percentage was actually applied. A cycle write
 // skipped because a newer manual write superseded it, or because one is
 // still pending, returns false: callers must not record a skipped write
@@ -134,9 +163,16 @@ function writeFanPercentage(
       (expectedVersion !== manualWriteVersion || pendingManualWrites > 0)
     )
       return false;
+    const effectivePercent = effectiveFanPercent(percent);
+    if (
+      effectivePercent !== percent &&
+      appliedFanPercentage === effectivePercent
+    ) {
+      return true;
+    }
     try {
-      await applyFixedFanSpeed(fanPercentToSpeed(percent));
-      appliedFanPercentage = percent;
+      await applyFixedFanSpeed(fanPercentToSpeed(effectivePercent));
+      appliedFanPercentage = effectivePercent;
       return true;
     } catch (error) {
       // One of the two fan writes may have succeeded. Never label the old
@@ -147,12 +183,59 @@ function writeFanPercentage(
   });
 }
 
-// Both CPU and GPU fan are set to the same speed
-// due to the shared heat pipes.
-export function setFixedFan(percent: number) {
-  void applyFixedFan(percent).catch((error) =>
-    console.warn("[FanControl] Failed to apply fixed fan speed:", error),
+// When a stalled native sensor read occupies the shared native queue, awaiting
+// a fail-hot write indefinitely would pin isCycleInFlight true forever and halt
+// telemetry. Keep at most one recovery write queued and bound the cycle wait.
+async function writeRecoveryFanPercentage(
+  target: number,
+  expectedVersion?: number,
+): Promise<boolean> {
+  if (sensorReadInFlight === null && pendingRecoveryWrite === null) {
+    return writeFanPercentage(target, expectedVersion);
+  }
+  if (pendingRecoveryWrite && pendingRecoveryWrite.target >= target) {
+    return false;
+  }
+
+  const writePromise = writeFanPercentage(target, expectedVersion);
+  const entry = { target, promise: writePromise };
+  pendingRecoveryWrite = entry;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const monitored = writePromise.then(
+    (applied) => {
+      if (pendingRecoveryWrite === entry) {
+        pendingRecoveryWrite = null;
+      }
+      return applied;
+    },
+    (error: unknown) => {
+      if (pendingRecoveryWrite === entry) {
+        pendingRecoveryWrite = null;
+      }
+      if (timer === undefined) {
+        console.warn("[FanControl] Deferred fail-hot fan write failed:", error);
+        return false;
+      }
+      throw error;
+    },
   );
+
+  const waitPromise = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => {
+      timer = undefined;
+      resolve(false);
+    }, RECOVERY_WRITE_WAIT);
+  });
+
+  try {
+    return await Promise.race([monitored, waitPromise]);
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
+  }
 }
 
 // Inverse of initFanControl() — must be updated if initFanControl changes.
@@ -180,8 +263,13 @@ export async function restoreAutoFanControl() {
 type SensorRead = number | "stale" | "failed";
 
 type TempCollection =
-  | { status: "collected"; avgCPUTemp: number; avgGPUTemp: number }
-  | { status: "failed" }
+  | {
+      status: "collected";
+      avgCPUTemp: number;
+      avgGPUTemp: number;
+      critical: boolean;
+    }
+  | { status: "failed"; critical: boolean }
   | { status: "stale" };
 
 // Checks staleness before every ACPI read: a cancelled run must stop issuing
@@ -217,7 +305,12 @@ async function readSensor(
     // must neither become unhandled nor permit another queued sensor request.
     void read.then(release, release);
     const result = await withReadTimeout(read);
-    if (typeof result !== "number" || !Number.isFinite(result) || result < 0)
+    if (
+      typeof result !== "number" ||
+      !Number.isFinite(result) ||
+      result < 0 ||
+      result > MAX_PLAUSIBLE_TEMP_C
+    )
       return "failed";
     return result;
   } catch (error) {
@@ -284,19 +377,44 @@ async function collectAverageTemps(runId: number): Promise<TempCollection> {
   // Accumulate readings directly instead of allocating temperature arrays.
   let cpuSum = 0;
   let gpuSum = 0;
+  let completedSamples = 0;
+  let critical = false;
+  let peakCPUTemp = 0;
+  let peakGPUTemp = 0;
 
   for (let sample = 0; sample < samplesPerCycle; sample++) {
     const cpuTemp = await readSensor(runId, "0xe1", "getCpuTemp");
-    if (typeof cpuTemp !== "number") return { status: cpuTemp };
+    if (cpuTemp === "stale") return { status: "stale" };
+    if (cpuTemp === "failed") return { status: "failed", critical };
+    if (cpuTemp >= CRITICAL_TEMP_C) critical = true;
 
     const gpuTemp1 = await readSensor(runId, "0xe2", "getGpuTemp1");
-    if (typeof gpuTemp1 !== "number") return { status: gpuTemp1 };
+    if (gpuTemp1 === "stale") return { status: "stale" };
+    if (gpuTemp1 === "failed") return { status: "failed", critical };
+    if (gpuTemp1 >= CRITICAL_TEMP_C) critical = true;
 
     const gpuTemp2 = await readSensor(runId, "0xe3", "getGpuTemp2");
-    if (typeof gpuTemp2 !== "number") return { status: gpuTemp2 };
+    if (gpuTemp2 === "stale") return { status: "stale" };
+    if (gpuTemp2 === "failed") return { status: "failed", critical };
+    const gpuTemp = Math.max(gpuTemp1, gpuTemp2);
+    if (gpuTemp >= CRITICAL_TEMP_C) critical = true;
 
     cpuSum += cpuTemp;
-    gpuSum += Math.max(gpuTemp1, gpuTemp2);
+    gpuSum += gpuTemp;
+    completedSamples++;
+    peakCPUTemp = Math.max(peakCPUTemp, cpuTemp);
+    peakGPUTemp = Math.max(peakGPUTemp, gpuTemp);
+
+    if (critical) {
+      // React as soon as any valid sample reaches CRITICAL_TEMP_C rather than
+      // averaging a spike down with cooler samples or waiting on remaining polls.
+      return {
+        status: "collected",
+        avgCPUTemp: Math.max(cpuSum / completedSamples, peakCPUTemp),
+        avgGPUTemp: Math.max(gpuSum / completedSamples, peakGPUTemp),
+        critical: true,
+      };
+    }
 
     if (sample < samplesPerCycle - 1) {
       await Bun.sleep(sampleInterval);
@@ -307,6 +425,7 @@ async function collectAverageTemps(runId: number): Promise<TempCollection> {
     status: "collected",
     avgCPUTemp: cpuSum / samplesPerCycle,
     avgGPUTemp: gpuSum / samplesPerCycle,
+    critical: false,
   };
 }
 
@@ -317,6 +436,9 @@ export async function fanControl() {
 
   cleanupFanControlIntervals();
   const runId = ++fanControlRunId;
+  criticalThermalLatch = false;
+  sensorsFailing = false;
+  pendingRecoveryWrite = null;
 
   await initFanControl(runId);
   if (isFanControlShuttingDown || runId !== fanControlRunId) return;
@@ -425,7 +547,8 @@ export async function fanControl() {
     if (isCycleInFlight) {
       return;
     }
-    if (pendingManualWrites > 0) return;
+    if (pendingManualWrites > 0 && !criticalThermalLatch && !sensorsFailing)
+      return;
     const cycleWriteVersion = manualWriteVersion;
 
     isCycleInFlight = true;
@@ -441,9 +564,15 @@ export async function fanControl() {
       if (
         collection.status === "stale" ||
         isFanControlShuttingDown ||
-        runId !== fanControlRunId ||
-        pendingManualWrites > 0 ||
-        cycleWriteVersion !== manualWriteVersion
+        runId !== fanControlRunId
+      ) {
+        return;
+      }
+
+      const criticalDetected = collection.critical;
+      if (
+        !criticalDetected &&
+        (pendingManualWrites > 0 || cycleWriteVersion !== manualWriteVersion)
       ) {
         return;
       }
@@ -462,6 +591,28 @@ export async function fanControl() {
 
       if (collection.status === "failed") {
         cycleSensorFailure = true;
+        sensorsFailing = true;
+        if (collection.critical || criticalThermalLatch) {
+          criticalThermalLatch = true;
+          cycleTarget = EMERGENCY_FAN_PERCENT;
+          if (appliedFanPercentage !== EMERGENCY_FAN_PERCENT) {
+            if (await writeRecoveryFanPercentage(EMERGENCY_FAN_PERCENT)) {
+              appliedPercentage = EMERGENCY_FAN_PERCENT;
+            }
+          }
+          currRampDownCycle = 1;
+          currRampUpCycle = 1;
+          if (lastAverages) {
+            publishActivity({
+              appliedSpeed: appliedFanPercentage,
+              avgCPUTemp: lastAverages.avgCPUTemp,
+              avgGPUTemp: lastAverages.avgGPUTemp,
+              target: EMERGENCY_FAN_PERCENT,
+              sensorFailure: true,
+            });
+          }
+          return;
+        }
         if (state.doFixedSpeed) {
           needsFirstAutomaticTarget = false;
           currRampDownCycle = 1;
@@ -477,8 +628,11 @@ export async function fanControl() {
             state.fixedPercentage === 0
               ? Math.max(highestFanTarget(), MIN_EMERGENCY_FAN_PERCENT)
               : state.fixedPercentage;
+          cycleTarget = fixedTarget;
           if (appliedFanPercentage !== fixedTarget) {
-            if (await writeFanPercentage(fixedTarget, cycleWriteVersion)) {
+            const writeVersion =
+              state.fixedPercentage === 0 ? undefined : cycleWriteVersion;
+            if (await writeRecoveryFanPercentage(fixedTarget, writeVersion)) {
               appliedPercentage = fixedTarget;
             }
           }
@@ -502,8 +656,9 @@ export async function fanControl() {
         // critical-temperature branches, a repeated write of the same
         // target every cycle would spam firmware while sensors are down.
         const target = highestFanTarget();
+        cycleTarget = target;
         if (appliedFanPercentage !== target) {
-          if (await writeFanPercentage(target, cycleWriteVersion)) {
+          if (await writeRecoveryFanPercentage(target, cycleWriteVersion)) {
             appliedPercentage = target;
           }
         }
@@ -528,16 +683,23 @@ export async function fanControl() {
 
       const { avgCPUTemp, avgGPUTemp } = collection;
       lastAverages = { avgCPUTemp, avgGPUTemp };
+      sensorsFailing = false;
+      const peakTemp = Math.max(avgCPUTemp, avgGPUTemp);
 
       // At or above the critical temperature the hardware is in thermal
       // danger. Command full speed immediately, whatever mode or curve is
       // active — a fixed 0% or a slow ramp must not hold the fans back
-      // while the machine is hot.
-      if (Math.max(avgCPUTemp, avgGPUTemp) >= CRITICAL_TEMP_C) {
+      // while the machine is hot. Hold the latch until temperatures drop
+      // below CRITICAL_TEMP_RELEASE_C to avoid rapid 0%/100% chatter.
+      if (
+        collection.critical ||
+        peakTemp >= CRITICAL_TEMP_C ||
+        (criticalThermalLatch && peakTemp >= CRITICAL_TEMP_RELEASE_C)
+      ) {
+        criticalThermalLatch = true;
+        cycleTarget = EMERGENCY_FAN_PERCENT;
         if (appliedFanPercentage !== EMERGENCY_FAN_PERCENT) {
-          if (
-            await writeFanPercentage(EMERGENCY_FAN_PERCENT, cycleWriteVersion)
-          ) {
+          if (await writeFanPercentage(EMERGENCY_FAN_PERCENT)) {
             appliedPercentage = EMERGENCY_FAN_PERCENT;
           }
         }
@@ -552,6 +714,8 @@ export async function fanControl() {
         });
         return;
       }
+
+      criticalThermalLatch = false;
 
       if (state.doFixedSpeed) {
         needsFirstAutomaticTarget = false;

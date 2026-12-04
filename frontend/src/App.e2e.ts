@@ -659,7 +659,7 @@ test("fan row controls cannot insert duplicate floating-point temperatures", asy
     cpuFanTable: [
       [0, 15],
       [Number.MIN_VALUE, 50],
-      [90, 100],
+      [88, 100],
     ],
   });
   await expect(
@@ -668,7 +668,7 @@ test("fan row controls cannot insert duplicate floating-point temperatures", asy
   await page
     .getByRole("button", { name: "Append CPU fan curve row", exact: true })
     .click();
-  await expect(page.getByLabel("CPU temperature for row 4")).toHaveValue("91");
+  await expect(page.getByLabel("CPU temperature for row 4")).toHaveValue("89");
   await page
     .getByRole("button", { name: "Add CPU row before row 4", exact: true })
     .focus();
@@ -677,7 +677,11 @@ test("fan row controls cannot insert duplicate floating-point temperatures", asy
     page.getByRole("button", { name: "Add CPU row before row 5", exact: true }),
   ).toBeFocused();
   const originalRow = page.getByLabel("CPU temperature for row 5");
-  await expect(originalRow).toHaveValue("91");
+  await expect(originalRow).toHaveValue("89");
+  await originalRow.fill("90");
+  await expect(
+    page.getByRole("button", { name: "Append CPU fan curve row", exact: true }),
+  ).toBeDisabled();
   await originalRow.fill("2");
   await expect(originalRow).toBeFocused();
   await expect(originalRow).toHaveValue("2");
@@ -953,6 +957,75 @@ test("sensor failure alert names the fail-hot policy", async ({ page }) => {
   expect(server.errors).toEqual([]);
 });
 
+test("sensor failure alert describes retained speed in nonzero fixed mode", async ({
+  page,
+}) => {
+  const server = await backend(page, {
+    doFixedSpeed: true,
+    fixedPercentage: 25,
+  });
+  server.send({
+    kind: "fancontrolactivity",
+    data: {
+      appliedSpeed: 25,
+      avgCPUTemp: 60,
+      avgGPUTemp: 55,
+      target: 25,
+      sensorFailure: true,
+    },
+  });
+  await expect(
+    page.getByText(/Fixed mode retains your configured fan speed/),
+  ).toBeVisible();
+
+  // If a critical thermal emergency is latched during sensor failure, the
+  // backend overrides the fixed preset to 100% and must not claim it is retained.
+  server.send({
+    kind: "fancontrolactivity",
+    data: {
+      appliedSpeed: 100,
+      avgCPUTemp: 60,
+      avgGPUTemp: 55,
+      target: 100,
+      sensorFailure: true,
+    },
+  });
+  await expect(page.getByText(/fail-hot/)).toBeVisible();
+  expect(server.errors).toEqual([]);
+});
+
+test("clearing a saved zero fan-table field enables Reload", async ({
+  page,
+}) => {
+  const server = await backend(page, {
+    cpuFanTable: [
+      [0, 0],
+      [88, 100],
+    ],
+  });
+  const curves = page.getByRole("form", { name: "Automatic fan curves" });
+  const temperature = page.getByLabel("CPU temperature for row 1");
+  const reload = curves.getByRole("button", { name: "Reload" });
+  await expect(reload).toBeDisabled();
+  await temperature.fill("");
+  await expect(reload).toBeEnabled();
+  await reload.click();
+  await expect(temperature).toHaveValue("0");
+  await expect(reload).toBeDisabled();
+
+  // Clearing the last row temperature also disables Append so it cannot insert 1°C.
+  const lastTemp = page.getByLabel("CPU temperature for row 2");
+  const append = page.getByRole("button", {
+    name: "Append CPU fan curve row",
+    exact: true,
+  });
+  await expect(append).toBeEnabled();
+  await lastTemp.fill("");
+  await expect(append).toBeDisabled();
+  expect(server.requests).toEqual([]);
+  expect(server.errors).toEqual([]);
+});
+
 test("reloading fan curves discards unsaved edits", async ({ page }) => {
   const server = await backend(page);
   const curves = page.getByRole("form", { name: "Automatic fan curves" });
@@ -975,5 +1048,15 @@ test("cpu tuning helper states the exact power limits", async ({ page }) => {
       "PL1 from 15 to 115 W and PL2 from 15 to 150 W, with PL1 no higher than PL2.",
     ),
   ).toBeVisible();
+  const tuning = page.getByRole("region", { name: "CPU power limits" });
+  await tuning.getByLabel("PL1 power limit in watts").fill("100");
+  await tuning.getByLabel("PL2 power limit in watts").fill("80");
+  await tuning.getByRole("button", { name: "Apply" }).click();
+  await expect(
+    page.getByText(
+      "PL1 must be a whole number from 15 to 115 watts and PL2 from 15 to 150 watts, with PL1 no higher than PL2.",
+    ),
+  ).toBeVisible();
+  expect(server.requests).toEqual([]);
   expect(server.errors).toEqual([]);
 });

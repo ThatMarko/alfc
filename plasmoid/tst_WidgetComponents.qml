@@ -249,6 +249,22 @@ Item {
             backend.hasFreshActivity = true
             const item = makeCompact()
             compare(item.secondaryText, "Fixed 0% — override 100%")
+
+            // Fixed 0% with sensor failure also shows the backend fail-hot override.
+            backend.latestActivity = {avgCPUTemp: 60, avgGPUTemp: 55, appliedSpeed: 80, target: 80, sensorFailure: true}
+            compare(item.secondaryText, "Fixed 0% — override 80%")
+
+            // A latched critical emergency (100%) retained across sensor failure
+            // with a nonzero fixed preset also surfaces as an override.
+            backend.latestState = state({doFixedSpeed: true, fixedPercentage: 30})
+            backend.latestActivity = {avgCPUTemp: 60, avgGPUTemp: 55, appliedSpeed: 100, target: 100, sensorFailure: true}
+            compare(item.secondaryText, "Fixed 30% — override 100%")
+
+            // Ordinary preset or mode updates arriving before the next telemetry
+            // tick must not flash a false override label.
+            backend.latestState = state({doFixedSpeed: true, fixedPercentage: 70})
+            backend.latestActivity = {avgCPUTemp: 60, avgGPUTemp: 55, appliedSpeed: 50, target: 50, sensorFailure: false}
+            compare(item.secondaryText, "Fixed 70%")
         }
 
         function test_missingStaleFailedAndUnconfirmedTelemetry() {
@@ -265,6 +281,9 @@ Item {
             compare(fixture.full.connectionSummaryText, "Live telemetry")
             backend.latestActivity = Object.assign({}, backend.latestActivity, {sensorFailure: true})
             compare(fixture.full.connectionSummaryText, "Sensor error")
+            const fanTile = findChild(fixture.full, "fanMetricTile")
+            verify(fanTile !== null)
+            compare(fanTile.subtitle, "Sensor error — target 50%")
         }
 
         function test_fixedFieldHasKeyboardNameAndAcceptsKeyboardApply() {

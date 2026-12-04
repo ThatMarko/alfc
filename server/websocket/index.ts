@@ -26,6 +26,7 @@ let isShuttingDown = false;
 const MAX_QUEUED_MESSAGES = 64;
 const MAX_BACKPRESSURE_BYTES = 1024 * 1024;
 const openSockets = new Set<ServerWebSocket<unknown>>();
+const rejectedSockets = new WeakSet<ServerWebSocket<unknown>>();
 // One client must not starve the rest: the 64-message queue is shared, so
 // cap both the number of connected clients and the pending messages per
 // client. A client past its own limit gets BUSY instead of queueing work
@@ -609,11 +610,13 @@ export const websocketHandlers = {
   open(ws: ServerWebSocket<unknown>) {
     console.log("[WebSocket] Client connected");
     if (isShuttingDown) {
+      rejectedSockets.add(ws);
       ws.terminate();
       return;
     }
     if (openSockets.size >= MAX_CONNECTIONS) {
       console.warn("[WebSocket] Connection rejected: too many clients");
+      rejectedSockets.add(ws);
       ws.close(1013, "Too many connections");
       return;
     }
@@ -623,6 +626,9 @@ export const websocketHandlers = {
   },
 
   message(ws: ServerWebSocket<unknown>, message: string | Buffer) {
+    if (rejectedSockets.has(ws)) {
+      return Promise.resolve();
+    }
     let messageString: string;
     try {
       messageString =

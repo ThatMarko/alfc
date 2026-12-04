@@ -4,6 +4,7 @@ const RAPL_DIRECTORIES = [
   "/sys/class/powercap/intel-rapl-mmio:0",
 ];
 
+const KNOWN_CONSTRAINTS = new Set(["long_term", "short_term"]);
 let limits: { pl1: string; pl2: string; enabled: string } | undefined;
 let poisonedError: Error | undefined;
 
@@ -35,6 +36,15 @@ export async function tuneInit() {
           return (await file.exists()) ? (await file.text()).trim() : "";
         }),
       );
+      // Reject directories with unrecognized or duplicate nonempty constraint
+      // names (for example ["long_term", "peak_power"]). Only unnamed slots
+      // may be inferred from the other known constraint or legacy index order.
+      if (
+        names.some((name) => name !== "" && !KNOWN_CONSTRAINTS.has(name)) ||
+        (names[0] !== "" && names[0] === names[1])
+      ) {
+        continue;
+      }
       const longIndex = names.indexOf("long_term");
       const shortIndex = names.indexOf("short_term");
       // A directory may name only one constraint. Resolve the known one
@@ -49,18 +59,21 @@ export async function tuneInit() {
       if (pl1 && pl2) {
         const enabled = `${directory}/enabled`;
         await requireEnabled(enabled);
+        await Promise.all([readLimit(pl1), readLimit(pl2)]);
         limits = { pl1, pl2, enabled };
         return;
       }
     } catch (error) {
       // Prefer an actionable failure (a disabled zone, an invalid
       // enabled state) over a generic filesystem error from a later
-      // directory: the comment above promises the most informative
-      // failure, not merely the last one.
+      // directory, without letting a second error overwrite an earlier
+      // actionable one.
+      const isActionable = (candidate: unknown) =>
+        candidate instanceof Error &&
+        /disabled|Invalid .* enabled state/.test(candidate.message);
       if (
         lastUsableError === undefined ||
-        (error instanceof Error &&
-          /disabled|Invalid .* enabled state/.test(error.message))
+        (!isActionable(lastUsableError) && isActionable(error))
       ) {
         lastUsableError = error;
       }

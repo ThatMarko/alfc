@@ -188,4 +188,18 @@ esac
       "stopped\n",
     );
   });
+
+  it("keeps aur/alfc.service identical to the rendered Linux systemd template", async () => {
+    const template = await readFile(
+      path.join(import.meta.dirname, "scripts/linux/alfc.service"),
+      "utf8",
+    );
+    const aurUnit = await readFile(
+      path.join(import.meta.dirname, "../aur/alfc.service"),
+      "utf8",
+    );
+    expect(aurUnit).toBe(
+      template.replaceAll("@@INSTALL_DIR@@", "/usr/lib/alfc"),
+    );
+  });
 });
