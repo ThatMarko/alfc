@@ -307,6 +307,58 @@ describe("fan-control", () => {
     await waitUntilFanPercent(state.fixedPercentage);
   });
 
+  it("keeps failing hot while a sensor read is stalled, and recovers when it settles", async () => {
+    fanControl();
+    // One healthy cycle first, so the failed cycles have last-known
+    // measurements to publish with their sensor-failure flag.
+    await vi.advanceTimersByTimeAsync(2 * CYCLE_DURATION);
+    expect(mockedPublishActivity).toHaveBeenCalled();
+    const readsBeforeStall = mockedGetCall.mock.calls.length;
+
+    mockedGetCall.mockImplementationOnce(
+      () =>
+        new Promise<number>((resolve) => {
+          releaseStalledRead = () => resolve(30);
+        }),
+    );
+
+    await vi.advanceTimersByTimeAsync(CYCLE_DURATION); // cycle starts, stalls
+
+    // The consumer deadline ends the first collection, but the physical
+    // read is still held. Later cycles must keep failing hot instead of
+    // wedging: the loop stays alive without issuing reads behind the stall.
+    await vi.advanceTimersByTimeAsync(SENSOR_READ_TIMEOUT + CYCLE_DURATION);
+    expect(mockedGetCall.mock.calls.length).toBe(readsBeforeStall + 1);
+    // Fail-hot target is the fastest entry in either table (100% GPU).
+    expect(mockedSetCall).toHaveBeenLastCalledWith(
+      expect.any(String),
+      expect.any(String),
+      { Data: fanPercentToSpeed(lastSpeed(state.gpuFanTable)) },
+    );
+    // Exactly one fail-hot write: later cycles reuse the already-applied
+    // target instead of spamming firmware while sensors are down.
+    const failHotWrites = () =>
+      mockedSetCall.mock.calls.filter(
+        (call) =>
+          call[2]?.Data === fanPercentToSpeed(lastSpeed(state.gpuFanTable)),
+      ).length;
+    const writesAfterFirstTimeout = failHotWrites();
+    expect(writesAfterFirstTimeout).toBeGreaterThan(0);
+    await vi.advanceTimersByTimeAsync(2 * CYCLE_DURATION);
+    expect(failHotWrites()).toBe(writesAfterFirstTimeout);
+    // The loop stays alive through the stall: every cycle still publishes
+    // telemetry with the sensor-failure flag instead of going silent.
+    const failurePublications = mockedPublishActivity.mock.calls.filter(
+      ([activity]) => activity.sensorFailure === true,
+    );
+    expect(failurePublications.length).toBeGreaterThanOrEqual(2);
+
+    // Once the native call really completes, normal reads resume.
+    mockTemperatures(30, 30);
+    releaseStalledRead?.();
+    await waitUntilFanPercent(firstSpeed(state.cpuFanTable));
+  });
+
   it("serializes collections across restarts and aborts the stale run", async () => {
     let resolveStalledRead: ((value: number) => void) | undefined;
     mockedGetCall.mockImplementation((methodId: string) => {
@@ -508,6 +560,37 @@ describe("fan-control", () => {
     ]);
   });
 
+  it("a manual write supersedes a cycle write in flight", async () => {
+    await fanControl();
+    await vi.advanceTimersByTimeAsync(2 * CYCLE_DURATION); // healthy cycle
+    // Startup applies the highest target once; clear it so the assertions
+    // below only cover the stalled cycle and the manual write.
+    mockedSetCall.mockClear();
+    // Hold the next collection's read: the cycle is in flight.
+    let releaseRead: (() => void) | undefined;
+    mockedGetCall.mockImplementationOnce(
+      () =>
+        new Promise<number>((resolve) => {
+          releaseRead = () => resolve(90);
+        }),
+    );
+    await vi.advanceTimersByTimeAsync(CYCLE_DURATION);
+    // A manual write lands while the cycle is in flight...
+    await applyFixedFan(80);
+    // ...and the cycle's own write must not follow once its reads complete.
+    mockTemperatures(90, 90);
+    releaseRead?.();
+    await vi.advanceTimersByTimeAsync(CYCLE_DURATION);
+    expect(mockedSetCall).not.toHaveBeenCalledWith(
+      expect.any(String),
+      expect.any(String),
+      { Data: fanPercentToSpeed(100) },
+    );
+    expect(mockedSetCall).toHaveBeenLastCalledWith("0x47", "SetGPUFanDuty", {
+      Data: fanPercentToSpeed(80),
+    });
+  });
+
   it("restores an unconfirmed fixed target even while temperature sensors fail", async () => {
     const warning = vi
       .spyOn(console, "warn")
@@ -535,6 +618,61 @@ describe("fan-control", () => {
       }),
     );
     warning.mockRestore();
+  });
+
+  it("commands full speed at critical temperatures even in fixed mode", async () => {
+    state.doFixedSpeed = true;
+    state.fixedPercentage = 0;
+    await fanControl();
+    // Startup fails hot instead of stopping fans blindly before the first read,
+    // then drops to fixed 0% once healthy temperatures are confirmed.
+    expect(mockedSetCall).toHaveBeenLastCalledWith("0x47", "SetGPUFanDuty", {
+      Data: fanPercentToSpeed(100),
+    });
+    await vi.advanceTimersByTimeAsync(CYCLE_DURATION);
+    expect(mockedSetCall).toHaveBeenLastCalledWith("0x47", "SetGPUFanDuty", {
+      Data: fanPercentToSpeed(0),
+    });
+    mockTemperatures(96, 30);
+    await vi.advanceTimersByTimeAsync(CYCLE_DURATION);
+    expect(mockedSetCall).toHaveBeenLastCalledWith(
+      expect.any(String),
+      expect.any(String),
+      { Data: fanPercentToSpeed(100) },
+    );
+    // The override holds while the machine stays hot: no return to 0%.
+    await vi.advanceTimersByTimeAsync(2 * CYCLE_DURATION);
+    expect(mockedSetCall).toHaveBeenLastCalledWith(
+      expect.any(String),
+      expect.any(String),
+      { Data: fanPercentToSpeed(100) },
+    );
+  });
+
+  it("commands full speed at critical temperatures in automatic mode", async () => {
+    await fanControl();
+    await vi.advanceTimersByTimeAsync(2 * CYCLE_DURATION);
+    mockTemperatures(96, 30);
+    await waitUntilFanPercent(100);
+  });
+
+  it("fails hot instead of holding fixed 0% while sensors fail", async () => {
+    state.doFixedSpeed = true;
+    state.fixedPercentage = 0;
+    mockedGetCall.mockRejectedValue(new Error("sensor unavailable"));
+    await fanControl();
+    // Startup already fails hot before the first sample, and failed
+    // collections keep fans at 100% without ever issuing a 0% stop.
+    expect(mockedSetCall).toHaveBeenLastCalledWith("0x47", "SetGPUFanDuty", {
+      Data: fanPercentToSpeed(100),
+    });
+    await vi.advanceTimersByTimeAsync(CYCLE_DURATION);
+    expect(mockedSetCall).not.toHaveBeenCalledWith("0x6b", "SetFixedFanSpeed", {
+      Data: fanPercentToSpeed(0),
+    });
+    expect(mockedSetCall).not.toHaveBeenCalledWith("0x47", "SetGPUFanDuty", {
+      Data: fanPercentToSpeed(0),
+    });
   });
 
   it("restarts the cooling delay after fixed mode even when its sensors failed", async () => {
@@ -570,6 +708,33 @@ describe("fan-control", () => {
     expect(mockedSetCall).toHaveBeenLastCalledWith("0x71", "SetAutoFanStatus", {
       Data: 1,
     });
+  });
+
+  it("restores BIOS fan control even when the fan-write queue is wedged", async () => {
+    // Wedge the queue behind a write that never settles on its own.
+    let releaseStuckWrite: (() => void) | undefined;
+    mockedSetCall.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseStuckWrite = () => resolve(undefined);
+        }),
+    );
+    const stuck = applyFixedFan(80);
+    await vi.advanceTimersByTimeAsync(0);
+    // restoreAutoFanControl must not wait forever: after 2 s it attempts
+    // the BIOS handoff anyway.
+    const restore = restoreAutoFanControl();
+    await vi.advanceTimersByTimeAsync(2_000);
+    await restore;
+    expect(mockedSetCall).toHaveBeenCalledWith("0x6a", "SetFixedFanStatus", {
+      Data: 0,
+    });
+    expect(mockedSetCall).toHaveBeenCalledWith("0x71", "SetAutoFanStatus", {
+      Data: 1,
+    });
+    // Drain the wedge so later tests get a working fan-write queue.
+    releaseStuckWrite?.();
+    await stuck;
   });
 
   it("should use highest fan speed when readings are invalid", async () => {
@@ -784,5 +949,306 @@ describe("fan-control", () => {
 
     // No two sensor reads were ever in flight at the same time
     expect(maxReadsInFlight).toBe(1);
+  });
+
+  it("latches critical emergency cooling on a single >=95C spike before averaging", async () => {
+    await fanControl();
+    await waitUntilFanPercent(15);
+
+    let cpuSample = 0;
+    mockedGetCall.mockImplementation((methodId: string) => {
+      if (methodId === "0xe1") {
+        cpuSample++;
+        // [96, 90, 90] averages 92C, which would miss >=95C if averaged first.
+        return Promise.resolve(cpuSample === 1 ? 96 : 90);
+      }
+      return Promise.resolve(60);
+    });
+
+    await waitUntilFanPercent(100);
+    expect(mockedPublishActivity).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        appliedSpeed: 100,
+        avgCPUTemp: 96,
+        target: 100,
+        sensorFailure: false,
+      }),
+    );
+  });
+
+  it("retains critical emergency cooling when a later sensor read fails in the same cycle", async () => {
+    state.cpuFanTable = [
+      [40, 15],
+      [85, 85],
+    ];
+    state.gpuFanTable = [
+      [40, 15],
+      [85, 85],
+    ];
+    await fanControl();
+    await waitUntilFanPercent(15);
+
+    mockedGetCall.mockImplementation((methodId: string) => {
+      if (methodId === "0xe1") return Promise.resolve(96);
+      return Promise.reject(new Error("gpu sensor failed"));
+    });
+
+    const warning = vi
+      .spyOn(console, "warn")
+      .mockImplementation(() => undefined);
+    await waitUntilFanPercent(100);
+    expect(mockedPublishActivity).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        appliedSpeed: 100,
+        target: 100,
+        sensorFailure: true,
+      }),
+    );
+    warning.mockRestore();
+  });
+
+  it("prevents manual fixed-fan writes from lowering an active critical thermal override until recovery", async () => {
+    state.doFixedSpeed = true;
+    state.fixedPercentage = 20;
+    await fanControl();
+    mockTemperatures(96, 70);
+    await waitUntilFanPercent(100);
+
+    // A manual command must not slow fans while critical temperature is active,
+    // while still retaining the user's preset for recovery.
+    mockedSetCall.mockClear();
+    state.fixedPercentage = 10;
+    await applyFixedFan(10);
+    expect(mockedSetCall).not.toHaveBeenCalled();
+
+    // Once temperatures recover below 95C, the retained preset is applied.
+    mockTemperatures(55, 50);
+    await waitUntilFanPercent(10);
+  });
+
+  it("reports the attempted emergency target when an emergency fan write rejects", async () => {
+    const warning = vi
+      .spyOn(console, "warn")
+      .mockImplementation(() => undefined);
+    state.doFixedSpeed = true;
+    state.fixedPercentage = 0;
+    await fanControl();
+    mockTemperatures(50, 50);
+    await vi.advanceTimersByTimeAsync(CYCLE_DURATION);
+
+    // Reject both writes when critical temperature triggers 100%.
+    mockTemperatures(96, 60);
+    mockedSetCall.mockRejectedValueOnce(new Error("EC write failed"));
+    await vi.advanceTimersByTimeAsync(CYCLE_DURATION);
+    expect(mockedPublishActivity).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        appliedSpeed: null,
+        target: 100,
+        sensorFailure: false,
+      }),
+    );
+
+    // Recover, then reject the fixed-0% sensor-failure fail-hot write.
+    mockedSetCall.mockResolvedValue(undefined);
+    mockTemperatures(50, 50);
+    await vi.advanceTimersByTimeAsync(CYCLE_DURATION);
+    mockedGetCall.mockRejectedValue(new Error("sensor down"));
+    mockedSetCall.mockRejectedValueOnce(new Error("EC write failed"));
+    await vi.advanceTimersByTimeAsync(CYCLE_DURATION);
+    expect(mockedPublishActivity).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        appliedSpeed: null,
+        target: 100,
+        sensorFailure: true,
+      }),
+    );
+    warning.mockRestore();
+  });
+
+  it("bounds recovery-write waits behind a stalled native read and keeps publishing telemetry", async () => {
+    await fanControl();
+    await waitUntilFanPercent(15);
+    mockedPublishActivity.mockClear();
+    mockedSetCall.mockClear();
+
+    // Simulate a shared native queue where both the stalled sensor read and
+    // the queued fail-hot write block until the native call settles.
+    let releaseNative: (() => void) | undefined;
+    const nativeGate = new Promise<void>((resolve) => {
+      releaseNative = () => resolve(undefined);
+    });
+    mockedGetCall.mockImplementation(() => nativeGate.then(() => 40));
+    mockedSetCall.mockImplementation(() => nativeGate);
+
+    // Advance past sensor read timeout + bounded recovery wait + two more ticks.
+    await vi.advanceTimersByTimeAsync(
+      CYCLE_DURATION + SENSOR_READ_TIMEOUT + 1_000 + 2 * CYCLE_DURATION,
+    );
+
+    // At most one fail-hot write pair was queued (first SetFixedFanSpeed), and
+    // subsequent ticks continued publishing sensorFailure telemetry.
+    expect(mockedSetCall).toHaveBeenCalledTimes(1);
+    expect(mockedPublishActivity.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(mockedPublishActivity).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sensorFailure: true, target: 100 }),
+    );
+
+    releaseNative?.();
+    mockTemperatures(40, 40);
+    await vi.advanceTimersByTimeAsync(CYCLE_DURATION);
+    // Once the stalled native queue releases, the single queued fail-hot pair
+    // completes in order and monitoring resumes with healthy telemetry.
+    expect(mockedSetCall.mock.calls.slice(0, 2)).toEqual([
+      ["0x6b", "SetFixedFanSpeed", { Data: fanPercentToSpeed(100) }],
+      ["0x47", "SetGPUFanDuty", { Data: fanPercentToSpeed(100) }],
+    ]);
+    expect(mockedPublishActivity).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sensorFailure: false }),
+    );
+  });
+
+  it("keeps fixed 0% floored during sensor failure even after the recovery write and manual 0% commands", async () => {
+    const warning = vi
+      .spyOn(console, "warn")
+      .mockImplementation(() => undefined);
+    state.doFixedSpeed = true;
+    state.fixedPercentage = 0;
+    mockedGetCall.mockRejectedValue(new Error("sensor down"));
+    await fanControl();
+    await vi.advanceTimersByTimeAsync(CYCLE_DURATION);
+    expect(mockedSetCall).toHaveBeenLastCalledWith(
+      expect.any(String),
+      expect.any(String),
+      { Data: fanPercentToSpeed(100) },
+    );
+
+    // A manual 0% write while sensors remain down must stay floored at 100%.
+    mockedSetCall.mockClear();
+    await applyFixedFan(0);
+    expect(mockedSetCall).not.toHaveBeenCalled();
+
+    // Changing from nonzero fixed speed to 0% during sensor failure also floors
+    // immediately instead of stopping fans until the next cycle.
+    state.fixedPercentage = 30;
+    await applyFixedFan(30);
+    expect(mockedSetCall).toHaveBeenLastCalledWith("0x47", "SetGPUFanDuty", {
+      Data: fanPercentToSpeed(30),
+    });
+    state.fixedPercentage = 0;
+    await applyFixedFan(0);
+    expect(mockedSetCall).toHaveBeenLastCalledWith("0x47", "SetGPUFanDuty", {
+      Data: fanPercentToSpeed(100),
+    });
+
+    // Healthy readings clear sensor failure and restore the saved preset.
+    mockTemperatures(50, 50);
+    await vi.advanceTimersByTimeAsync(CYCLE_DURATION);
+    expect(mockedSetCall).toHaveBeenLastCalledWith("0x47", "SetGPUFanDuty", {
+      Data: fanPercentToSpeed(0),
+    });
+    warning.mockRestore();
+  });
+
+  it("holds critical emergency speed with hysteresis until temperatures drop below 90C", async () => {
+    state.doFixedSpeed = true;
+    state.fixedPercentage = 0;
+    await fanControl();
+    // Wait for startup fail-hot to settle to fixed 0% at healthy temperatures.
+    await waitUntilFanPercent(0);
+    mockTemperatures(96, 60);
+    await waitUntilFanPercent(100);
+
+    // 93C is below 95C but within the 90C release hysteresis band: hold 100%.
+    mockedSetCall.mockClear();
+    mockTemperatures(93, 60);
+    await vi.advanceTimersByTimeAsync(CYCLE_DURATION);
+    expect(mockedSetCall).not.toHaveBeenCalled();
+    expect(mockedPublishActivity).toHaveBeenLastCalledWith(
+      expect.objectContaining({ appliedSpeed: 100, target: 100 }),
+    );
+
+    // Dropping below 90C releases the latch and restores fixed 0%.
+    mockTemperatures(89, 60);
+    await waitUntilFanPercent(0);
+  });
+
+  it("treats implausibly high EC sentinel temperatures (>150C) as sensor failure and fails hot", async () => {
+    await fanControl();
+    await waitUntilFanPercent(15);
+    mockTemperatures(65, 55);
+    await vi.advanceTimersByTimeAsync(CYCLE_DURATION);
+
+    // 255 (0xFF) is a common EC error byte, not a valid temperature measurement.
+    mockTemperatures(255, 55);
+    await waitUntilFanPercent(100);
+    expect(mockedPublishActivity).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        appliedSpeed: 100,
+        avgCPUTemp: 65,
+        avgGPUTemp: 55,
+        target: 100,
+        sensorFailure: true,
+      }),
+    );
+  });
+
+  it("handles a deferred fail-hot recovery write that rejects after its bounded wait without unhandled rejections", async () => {
+    const warning = vi
+      .spyOn(console, "warn")
+      .mockImplementation(() => undefined);
+    type UnhandledRejectionEvents = {
+      on(
+        event: "unhandledRejection",
+        listener: (reason: unknown) => void,
+      ): unknown;
+      off(
+        event: "unhandledRejection",
+        listener: (reason: unknown) => void,
+      ): unknown;
+    };
+    const nodeProcess = process as unknown as UnhandledRejectionEvents;
+    let unhandled = 0;
+    const onUnhandled = () => {
+      unhandled++;
+    };
+    nodeProcess.on("unhandledRejection", onUnhandled);
+
+    try {
+      await fanControl();
+      await waitUntilFanPercent(15);
+      mockedSetCall.mockClear();
+
+      let releaseRead: (() => void) | undefined;
+      let rejectWrite: ((err: Error) => void) | undefined;
+      mockedGetCall.mockImplementation(
+        () =>
+          new Promise<number>((resolve) => {
+            releaseRead ??= () => resolve(40);
+          }),
+      );
+      mockedSetCall.mockImplementation(
+        () =>
+          new Promise<void>((_, reject) => {
+            rejectWrite ??= reject;
+          }),
+      );
+
+      await vi.advanceTimersByTimeAsync(
+        CYCLE_DURATION + SENSOR_READ_TIMEOUT + 1_000,
+      );
+      // Reject the deferred recovery write AFTER the 1 s bounded wait expired.
+      rejectWrite?.(new Error("late EC write failure"));
+      releaseRead?.();
+      await vi.advanceTimersByTimeAsync(10);
+
+      expect(unhandled).toBe(0);
+      expect(warning).toHaveBeenCalledWith(
+        "[FanControl] Deferred fail-hot fan write failed:",
+        expect.any(Error),
+      );
+    } finally {
+      nodeProcess.off("unhandledRejection", onUnhandled);
+      warning.mockRestore();
+    }
   });
 });

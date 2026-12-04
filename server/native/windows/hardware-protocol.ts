@@ -6,8 +6,7 @@ export type HardwareOperation =
   | { kind: "get"; methodId: string; methodName: string; args?: Args }
   | { kind: "set"; methodId: string; methodName: string; args: Args }
   | { kind: "tune"; pl1: number; pl2: number }
-  | { kind: "cleanupWmi" }
-  | { kind: "cleanupCpu" };
+  | { kind: "cleanupWmi" };
 
 export type HardwareRequest = { id: number; operation: HardwareOperation };
 

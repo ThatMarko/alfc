@@ -38,10 +38,22 @@ FocusScope {
         if (backend.status === "online") {
             text += "\n" + qsTr("CPU %1 °C · GPU %2 °C")
                 .arg(Math.round(backend.activity.avgCPUTemp)).arg(Math.round(backend.activity.avgGPUTemp))
+            if (backend.activity != null
+                    && Math.max(backend.activity.avgCPUTemp, backend.activity.avgGPUTemp) >= 95)
+                text += "\n" + qsTr("Critical temperature: fans at 100% emergency speed.")
             text += "\n" + qsTr("Last acknowledged fan command; physical rotation is not measured.")
         } else if (backend.status === "restart") {
             text += "\n" + qsTr("Restart the ALFC service to retry the failed native channel.")
-        } else if (backend.status === "stale" || backend.status === "sensors") {
+        } else if (backend.status === "sensors") {
+            if (backend.activity != null && backend.activity.appliedSpeed != null) {
+                text += "\n" + qsTr("Last acknowledged fan command %1% (target %2%).")
+                    .arg(Math.round(backend.activity.appliedSpeed))
+                    .arg(Math.round(backend.activity.target))
+                text += "\n" + qsTr("Temperatures are stale; physical rotation is not measured.")
+            } else {
+                text += "\n" + qsTr("Current temperatures and fan output cannot be confirmed.")
+            }
+        } else if (backend.status === "stale") {
             text += "\n" + qsTr("Current temperatures and fan output cannot be confirmed.")
         } else if (backend.status === "configuration") {
             text += "\n" + qsTr("Use a loopback ALFC WebSocket endpoint on port 5522.")

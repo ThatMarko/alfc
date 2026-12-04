@@ -181,4 +181,28 @@ describe("Windows hardware worker bridge", () => {
     );
     expect(FakeWorker.instances).toHaveLength(1);
   });
+
+  it("poisons the channel when parent postMessage throws", async () => {
+    const hardware = await import("./hardware");
+    const failed = vi.fn();
+    hardware.onHardwareFailure(failed);
+    const init = hardware.wmiInit();
+    const worker = FakeWorker.instances[0]!;
+    worker.respond({ id: 1, ok: true });
+    await init;
+
+    vi.spyOn(worker, "postMessage").mockImplementationOnce(() => {
+      throw new Error("worker pipe broken");
+    });
+    await expect(hardware.getCall("225", "getCpuTemp")).rejects.toMatchObject({
+      message: expect.stringContaining("worker pipe broken"),
+      restartRequired: true,
+      channel: "wmi",
+    });
+    expect(failed).toHaveBeenCalledWith(
+      "wmi",
+      expect.objectContaining({ restartRequired: true }),
+    );
+    expect(worker.terminate).toHaveBeenCalledOnce();
+  });
 });

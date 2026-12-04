@@ -4,34 +4,44 @@ import path from "node:path";
 const {
   readConfigMock,
   renameMock,
-  chmodMock,
-  lstatMock,
+  unlinkMock,
   statMock,
   openMock,
   fileMock,
+  fsConstantsMock,
   stateRuntime,
 } = vi.hoisted(() => {
-  const fileMock = { chmod: vi.fn(), writeFile: vi.fn(), close: vi.fn() };
+  const fileMock = {
+    chmod: vi.fn(),
+    writeFile: vi.fn(),
+    sync: vi.fn(),
+    close: vi.fn(),
+  };
   return {
     readConfigMock: vi.fn(),
     renameMock: vi.fn().mockResolvedValue(undefined),
-    chmodMock: vi.fn(),
-    lstatMock: vi.fn(),
+    unlinkMock: vi.fn().mockResolvedValue(undefined),
     statMock: vi.fn(),
     openMock: vi.fn(),
     fileMock,
+    fsConstantsMock: {
+      O_WRONLY: 1,
+      O_CREAT: 64,
+      O_EXCL: 128,
+      O_NOFOLLOW: 131072,
+    },
     stateRuntime: { isDev: true, isCompiledBinary: false },
   };
 });
 
 vi.mock("node:fs", () => ({
   readFileSync: readConfigMock,
+  constants: fsConstantsMock,
 }));
 
 vi.mock("node:fs/promises", () => ({
   rename: renameMock,
-  chmod: chmodMock,
-  lstat: lstatMock,
+  unlink: unlinkMock,
   stat: statMock,
   open: openMock,
 }));
@@ -40,7 +50,7 @@ vi.mock("../utils/consts", () => stateRuntime);
 const VALID_CONFIG = {
   cpuFanTable: [
     [50, 20],
-    [70, 80],
+    [70, 90],
   ],
   gpuFanTable: [
     [45, 15],
@@ -81,12 +91,12 @@ describe("state config loading", () => {
     stateRuntime.isDev = true;
     stateRuntime.isCompiledBinary = false;
     renameMock.mockResolvedValue(undefined);
-    chmodMock.mockResolvedValue(undefined);
-    lstatMock.mockResolvedValue({ isFile: () => true, nlink: 1 });
+    unlinkMock.mockResolvedValue(undefined);
     statMock.mockResolvedValue({ mode: 0o100600 });
     openMock.mockResolvedValue(fileMock);
     fileMock.chmod.mockResolvedValue(undefined);
     fileMock.writeFile.mockResolvedValue(undefined);
+    fileMock.sync.mockResolvedValue(undefined);
     fileMock.close.mockResolvedValue(undefined);
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
   });
@@ -164,12 +174,26 @@ describe("state config loading", () => {
         encoding: "utf8",
       });
       await persistState();
-      expect(openMock).toHaveBeenCalledWith(configPath + ".tmp", "w", 0o600);
-      expect(chmodMock).toHaveBeenCalledWith(configPath + ".tmp", 0o600);
+      expect(unlinkMock).toHaveBeenCalledWith(configPath + ".tmp");
+      expect(openMock).toHaveBeenCalledWith(
+        configPath + ".tmp",
+        fsConstantsMock.O_WRONLY |
+          fsConstantsMock.O_CREAT |
+          fsConstantsMock.O_EXCL |
+          fsConstantsMock.O_NOFOLLOW,
+        0o600,
+      );
       expect(write).toHaveBeenCalledWith(expect.any(String));
       expect(fileMock.chmod).toHaveBeenCalledWith(0o600);
+      expect(fileMock.sync).toHaveBeenCalledOnce();
       expect(fileMock.close).toHaveBeenCalledOnce();
       expect(renameMock).toHaveBeenCalledWith(configPath + ".tmp", configPath);
+      expect(
+        fileMock.writeFile.mock.invocationCallOrder[0] as number,
+      ).toBeLessThan(fileMock.sync.mock.invocationCallOrder[0] as number);
+      expect(fileMock.sync.mock.invocationCallOrder[0] as number).toBeLessThan(
+        renameMock.mock.invocationCallOrder[0] as number,
+      );
     },
   );
 
@@ -197,68 +221,72 @@ describe("state config loading", () => {
     );
     const { persistState } = await importState();
     await expect(persistState()).rejects.toThrow("access denied");
-    expect(chmodMock).not.toHaveBeenCalled();
+    expect(unlinkMock).not.toHaveBeenCalled();
     expect(openMock).not.toHaveBeenCalled();
     expect(renameMock).not.toHaveBeenCalled();
     await persistState();
     expect(renameMock).toHaveBeenCalledOnce();
   });
 
-  it("creates a missing staging file after an ENOENT permission preflight", async () => {
+  it("removes a leftover staging file before creating it exclusively", async () => {
     stateRuntime.isDev = false;
     mockConfigFile(JSON.stringify(VALID_CONFIG));
-    lstatMock.mockRejectedValueOnce(
+    const { persistState } = await importState();
+    await expect(persistState()).resolves.toBeUndefined();
+    expect(unlinkMock).toHaveBeenCalledOnce();
+    expect(openMock).toHaveBeenCalledOnce();
+    // The removal must happen before the exclusive create, or a planted
+    // staging file could survive into the save.
+    expect(unlinkMock.mock.invocationCallOrder[0] as number).toBeLessThan(
+      openMock.mock.invocationCallOrder[0] as number,
+    );
+    expect(fileMock.writeFile).toHaveBeenCalledOnce();
+    expect(renameMock).toHaveBeenCalledOnce();
+  });
+
+  it("creates the staging file when there is nothing to remove", async () => {
+    stateRuntime.isDev = false;
+    mockConfigFile(JSON.stringify(VALID_CONFIG));
+    unlinkMock.mockRejectedValueOnce(
       Object.assign(new Error("missing staging file"), { code: "ENOENT" }),
     );
     const { persistState } = await importState();
     await expect(persistState()).resolves.toBeUndefined();
-    expect(chmodMock).not.toHaveBeenCalled();
     expect(openMock).toHaveBeenCalledOnce();
     expect(fileMock.writeFile).toHaveBeenCalledOnce();
     expect(renameMock).toHaveBeenCalledOnce();
   });
 
-  it("refuses a nonregular staging path before changing permissions or opening it", async () => {
+  it("refuses a staging path that cannot be removed", async () => {
     stateRuntime.isDev = false;
     mockConfigFile(JSON.stringify(VALID_CONFIG));
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-    lstatMock.mockResolvedValueOnce({ isFile: () => false });
+    unlinkMock.mockRejectedValueOnce(
+      Object.assign(
+        new Error("EISDIR: illegal operation on a directory, unlink"),
+        { code: "EISDIR" },
+      ),
+    );
     const { persistState } = await importState();
-    await expect(persistState()).rejects.toThrow("must be a regular file");
-    expect(chmodMock).not.toHaveBeenCalled();
+    await expect(persistState()).rejects.toThrow(
+      "illegal operation on a directory",
+    );
     expect(openMock).not.toHaveBeenCalled();
     expect(fileMock.writeFile).not.toHaveBeenCalled();
     expect(renameMock).not.toHaveBeenCalled();
   });
 
-  it("refuses a hard-linked staging file before chmod or truncate and lets a later save recover", async () => {
+  it("does not create the staging file after a removal failure and lets the next save recover", async () => {
     stateRuntime.isDev = false;
     mockConfigFile(JSON.stringify(VALID_CONFIG));
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-    lstatMock.mockResolvedValueOnce({ isFile: () => true, nlink: 2 });
-    const { persistState } = await importState();
-    await expect(persistState()).rejects.toThrow("hard links");
-    expect(chmodMock).not.toHaveBeenCalled();
-    expect(openMock).not.toHaveBeenCalled();
-    expect(fileMock.writeFile).not.toHaveBeenCalled();
-    expect(renameMock).not.toHaveBeenCalled();
-    await expect(persistState()).resolves.toBeUndefined();
-    expect(renameMock).toHaveBeenCalledOnce();
-  });
-
-  it("does not truncate a staging file after a permission preflight failure and lets the next save recover", async () => {
-    stateRuntime.isDev = false;
-    mockConfigFile(JSON.stringify(VALID_CONFIG));
-    vi.spyOn(console, "error").mockImplementation(() => undefined);
-    chmodMock.mockRejectedValueOnce(
-      Object.assign(new Error("cannot repair staging permissions"), {
+    unlinkMock.mockRejectedValueOnce(
+      Object.assign(new Error("EPERM: operation not permitted, unlink"), {
         code: "EPERM",
       }),
     );
     const { persistState } = await importState();
-    await expect(persistState()).rejects.toThrow(
-      "cannot repair staging permissions",
-    );
+    await expect(persistState()).rejects.toThrow("operation not permitted");
     expect(openMock).not.toHaveBeenCalled();
     expect(fileMock.writeFile).not.toHaveBeenCalled();
     expect(renameMock).not.toHaveBeenCalled();
@@ -278,40 +306,119 @@ describe("state config loading", () => {
     expect(renameMock).not.toHaveBeenCalled();
   });
 
+  it("closes the staged file without replacing settings if fsync fails", async () => {
+    stateRuntime.isDev = false;
+    mockConfigFile(JSON.stringify(VALID_CONFIG));
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    fileMock.sync.mockRejectedValueOnce(new Error("fsync failed"));
+    const { persistState } = await importState();
+    await expect(persistState()).rejects.toThrow("fsync failed");
+    expect(fileMock.close).toHaveBeenCalledOnce();
+    expect(renameMock).not.toHaveBeenCalled();
+  });
+
   it.each([
     [
-      "non-ascending temperatures",
+      "non-ascending CPU temperatures",
       {
         cpuFanTable: [
           [90, 100],
           [40, 15],
         ],
       },
+      "cpuFanTable",
+      { cpuFanTable: DEFAULT_CPU_TABLE },
     ],
-    ["an empty table", { gpuFanTable: [] }],
-    ["out-of-range speeds", { cpuFanTable: [[40, 150]] }],
-    ["out-of-range temperatures", { gpuFanTable: [[-10, 15]] }],
-    ["out-of-range fixed percentage", { fixedPercentage: 150 }],
-    ["out-of-range PL1 power limit", { pl1: 250 }],
-    ["negative PL2 power limit", { pl2: -5 }],
-    ["non-boolean doFixedSpeed", { doFixedSpeed: "yes" }],
-  ] as [string, Record<string, unknown>][])(
-    "falls back to defaults for %s",
-    async (_label, override) => {
+    [
+      "legacy CPU curve ending above 90°C",
+      {
+        cpuFanTable: [
+          [40, 15],
+          [93, 100],
+        ],
+      },
+      "cpuFanTable",
+      { cpuFanTable: DEFAULT_CPU_TABLE },
+    ],
+    [
+      "an empty GPU table",
+      { gpuFanTable: [] },
+      "gpuFanTable",
+      { gpuFanTable: DEFAULT_GPU_TABLE },
+    ],
+    [
+      "out-of-range CPU speeds",
+      { cpuFanTable: [[40, 150]] },
+      "cpuFanTable",
+      { cpuFanTable: DEFAULT_CPU_TABLE },
+    ],
+    [
+      "out-of-range GPU temperatures",
+      { gpuFanTable: [[-10, 15]] },
+      "gpuFanTable",
+      { gpuFanTable: DEFAULT_GPU_TABLE },
+    ],
+    [
+      "out-of-range fixed percentage",
+      { fixedPercentage: 150 },
+      "fixedPercentage",
+      { fixedPercentage: 50 },
+    ],
+    [
+      "legacy out-of-range PL1 power limit",
+      { pl1: 10 },
+      "pl1/pl2",
+      { pl1: 37, pl2: 106 },
+    ],
+    [
+      "out-of-range PL1 power limit",
+      { pl1: 250 },
+      "pl1/pl2",
+      { pl1: 37, pl2: 106 },
+    ],
+    ["negative PL2 power limit", { pl2: -5 }, "pl1/pl2", { pl1: 37, pl2: 106 }],
+    [
+      "non-boolean doFixedSpeed",
+      { doFixedSpeed: "yes" },
+      "doFixedSpeed",
+      { doFixedSpeed: false },
+    ],
+  ] as [string, Record<string, unknown>, string, Record<string, unknown>][])(
+    "resets only %s to defaults while preserving other valid settings",
+    async (_label, override, fieldName, expectedReset) => {
       mockConfigFile(JSON.stringify({ ...VALID_CONFIG, ...override }));
 
       const { state } = await importState();
 
-      expect(state.cpuFanTable).toEqual(DEFAULT_CPU_TABLE);
-      expect(state.gpuFanTable).toEqual(DEFAULT_GPU_TABLE);
-      expect(state.fixedPercentage).toBe(50);
-      expect(state.doFixedSpeed).toBe(false);
-      expect(state.gpuBoost).toBe(true);
+      expect(state).toMatchObject({
+        ...VALID_CONFIG,
+        ...expectedReset,
+        protocolVersion: "1.1",
+      });
       expect(console.warn).toHaveBeenCalledWith(
-        "[State] Corrupt or invalid config detected, using defaults.",
+        `[State] Invalid config field(s) (${fieldName}) reset to defaults; preserved remaining valid settings.`,
       );
     },
   );
+
+  it.each([
+    ["empty object", "{}"],
+    ["JSON array", "[]"],
+    ["JSON null", "null"],
+  ])("falls back to all defaults for %s", async (_label, content) => {
+    mockConfigFile(content);
+
+    const { state } = await importState();
+
+    expect(state.cpuFanTable).toEqual(DEFAULT_CPU_TABLE);
+    expect(state.gpuFanTable).toEqual(DEFAULT_GPU_TABLE);
+    expect(state.fixedPercentage).toBe(50);
+    expect(state.doFixedSpeed).toBe(false);
+    expect(state.gpuBoost).toBe(true);
+    expect(console.warn).toHaveBeenCalledWith(
+      "[State] Corrupt or invalid config detected, using defaults.",
+    );
+  });
 
   it("falls back to defaults for unparseable config files", async () => {
     mockConfigFile("{not json");

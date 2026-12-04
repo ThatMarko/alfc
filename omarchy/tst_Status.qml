@@ -152,25 +152,36 @@ Item {
         }
         function test_largeValidProductionSnapshot() {
             const state = fixture.snapshot()
-            state.cpuFanTable = []
             state.gpuFanTable = [[40,15],[83,100]]
             state.gpuBoost = true
             state.fixedPercentage = 67
-            for (let index = 0; index < 6110; index++)
-                state.cpuFanTable.push([index / 100, 50])
+            // A valid 16-point CPU curve: non-decreasing speeds, reaching
+            // 100% by 90°C. The old 6,110-entry table is invalid under the
+            // current fan-table rules, so it can no longer stand in for a
+            // large payload.
+            state.cpuFanTable = []
+            for (let index = 0; index < 16; index++)
+                state.cpuFanTable.push([index * 6, Math.min(100, index * 7)])
+            // The state envelope exceeds the 64 KiB inbound-request cap only
+            // through additive forward-compatible fields: protocol 1.x state
+            // may gain fields, and isState ignores unknown ones by design.
+            // This padding stands in for those fields at a fixed total size.
+            const targetLength = 65734
+            const unpadded = JSON.stringify({kind: "state", data: state})
+            state.padding = "x".repeat(targetLength - unpadded.length - ",\"padding\":\"\"".length)
             verify(Protocol.isState(state))
-            // This exact request is valid at the production server's input
-            // boundary. The production-shaped snapshot adds envelope/settings/
-            // capability fields, so it exceeds that request's input budget.
+            // A valid curve request (at most 16 points per table) is far
+            // below the 64 KiB inbound cap; the cap binds invalid or
+            // oversized requests, not state responses.
             const request = JSON.stringify({kind: "fantable",
                 data: {cpu: state.cpuFanTable, gpu: state.gpuFanTable}})
             const utf8Bytes = encodeURIComponent(request).replace(/%[A-F0-9]{2}/g, "x").length
-            compare(utf8Bytes, 65536)
+            verify(utf8Bytes < 65536)
             const snapshot = JSON.stringify({kind: "state", data: state})
-            compare(snapshot.length, 65734)
+            compare(snapshot.length, targetLength)
             verify(snapshot.length < backend.maximumMessageCodeUnits)
             fixture.lastPeer().sendTextMessage(snapshot)
-            tryVerify(function() { return backend.state.cpuFanTable.length === 6110 })
+            tryVerify(function() { return backend.state.cpuFanTable.length === 16 })
             compare(backend.state.fixedPercentage, 67)
             verify(backend.ready)
             fixture.push(fixture.lastPeer(), "fancontrolactivity", fixture.activity())
@@ -320,6 +331,34 @@ Item {
             compare(backend.status, "configuration")
             verify(!backend.reconnectPending)
         }
+        function test_widgetTooltipNotesCriticalTemperatureOverride() {
+            // Instantiate with an invalid external endpoint so the widget never
+            // opens port 5522 (which may be held by a running backend), then
+            // point its internal connection at the ephemeral fixture server.
+            const widget = createTemporaryObject(widgetComponent, fixture, {
+                width: 200, height: 28,
+                settings: { serverUrl: "ws://invalid.example:5522/ws" }
+            })
+            verify(widget !== null)
+            tests.extra = widget
+            const beforeConnections = fixture.connections
+            widget.connection.serverUrl = fixture.endpoint()
+            tryCompare(widget.connection, "ready", true)
+            tryCompare(fixture, "connections", beforeConnections + 1)
+            fixture.push(fixture.lastPeer(), "fancontrolactivity", {
+                avgCPUTemp: 96, avgGPUTemp: 70, appliedSpeed: 100, target: 100
+            })
+            tryCompare(widget.connection, "status", "online")
+            verify(widget.tooltipText.indexOf("Critical temperature") >= 0)
+            verify(widget.tooltipText.indexOf("100% emergency speed") >= 0)
+
+            fixture.push(fixture.lastPeer(), "fancontrolactivity", {
+                avgCPUTemp: 60, avgGPUTemp: 55, appliedSpeed: 100, target: 100, sensorFailure: true
+            })
+            tryCompare(widget.connection, "status", "sensors")
+            verify(widget.tooltipText.indexOf("Last acknowledged fan command 100% (target 100%)") >= 0)
+        }
+
         function test_widgetLaunchKeyboardLayoutAndEscaping() {
             extra = createTemporaryObject(widgetComponent, fixture, {
                 width: 200, height: 28,

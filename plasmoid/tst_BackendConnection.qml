@@ -214,6 +214,57 @@ Item {
             compare(Object.keys(backend.pendingRequests).length, backend.maximumPendingRequests)
         }
 
+        function test_applyTuneRejectsOutOfRangeLimits_data() {
+            return [
+                {tag: "zero-pl1", pl1: 0, pl2: 106},
+                {tag: "below-floor-pl1", pl1: 14, pl2: 106},
+                {tag: "above-ceiling-pl1", pl1: 116, pl2: 120},
+                {tag: "above-ceiling-pl2", pl1: 37, pl2: 151},
+                {tag: "pl1-above-pl2", pl1: 100, pl2: 90}
+            ]
+        }
+
+        function test_applyTuneRejectsOutOfRangeLimits(data) {
+            const requestId = backend.applyTune(data.pl1, data.pl2)
+            tryCompare(finished, "count", 1)
+            compare(finished.signalArguments[0][0], requestId)
+            compare(finished.signalArguments[0][1], false)
+            verify(finished.signalArguments[0][2].indexOf("PL1 from 15 to 115") >= 0)
+            compare(fixture.requests.length, 0)
+        }
+
+        function test_applyTuneAcceptsBoundaryLimits_data() {
+            return [
+                {tag: "floors", pl1: 15, pl2: 15},
+                {tag: "ceilings", pl1: 115, pl2: 150}
+            ]
+        }
+
+        function test_applyTuneAcceptsBoundaryLimits(data) {
+            const requestId = backend.applyTune(data.pl1, data.pl2)
+            tryVerify(function() { return fixture.requests.length === 1 })
+            compare(fixture.requests[0].kind, "tune")
+            compare(fixture.requests[0].data.pl1, data.pl1)
+            compare(fixture.requests[0].data.pl2, data.pl2)
+            compare(fixture.requests[0].requestId, requestId)
+            compare(finished.count, 0)
+        }
+
+        function test_criticalTemperatureTooltipNamesEmergencyOverride() {
+            const initial = fixture.state()
+            initial.doFixedSpeed = true
+            initial.fixedPercentage = 40
+            fixture.push("state", initial)
+            fixture.push("fancontrolactivity", {
+                avgCPUTemp: 96, avgGPUTemp: 70, appliedSpeed: 100,
+                target: 100, sensorFailure: false
+            })
+            tryCompare(backend, "hasFreshActivity", true)
+            const tooltip = createTemporaryObject(tooltipComponent, fixture)
+            verify(tooltip !== null)
+            compare(tooltip.text, "CPU: 96°C | GPU: 70°C | Fan: 100% — critical temperature emergency override")
+        }
+
         function test_disconnectAndReconnect() {
             const requestId = backend.setFixedPercentage(60)
             tryVerify(function () { return fixture.requests.length === 1 })
@@ -242,6 +293,8 @@ Item {
 
         function test_silentHandshakeDeadlineAndRecovery() {
             backend.connectionTimeout = 150
+            backend.initialReconnectDelay = 50
+            backend.reconnectDelay = 50
             const before = alfcSilentHandshakeProbe.connections
             backend.serverUrl = alfcSilentHandshakeEndpoint
             tryCompare(backend, "quickReconnect", false, 2000)
@@ -253,8 +306,11 @@ Item {
             // Observe real TCP acceptance through repeated retries. Some Qt
             // versions coalesce Connecting across cancellation/reactivation.
             tryVerify(function () { return alfcSilentHandshakeProbe.connections > attempt + 1 }, 2000)
+            // Watchdog retries must back off exponentially rather than resetting to 100ms.
+            verify(backend.reconnectDelay > backend.initialReconnectDelay)
             backend.serverUrl = String(server.url)
             tryCompare(backend, "ready", true, 4000)
+            compare(backend.reconnectDelay, backend.initialReconnectDelay)
             const subscriptions = fixture.subscriptions
             wait(300)
             compare(fixture.subscriptions, subscriptions)
@@ -262,6 +318,8 @@ Item {
 
         function test_initialStateDeadlineIgnoresPongsAndRecovers() {
             backend.connectionTimeout = 150
+            backend.initialReconnectDelay = 50
+            backend.reconnectDelay = 50
             backend.heartbeatInterval = 20
             fixture.autoState = false
             backend.reconnect()
@@ -271,8 +329,10 @@ Item {
             fixture.pongReplies = 0
             tryVerify(function () { return fixture.pongReplies >= 2 }, 1000)
             tryVerify(function () { return fixture.subscriptions >= 3 }, 2000)
+            verify(backend.reconnectDelay > backend.initialReconnectDelay)
             fixture.autoState = true
             tryCompare(backend, "ready", true, 4000)
+            compare(backend.reconnectDelay, backend.initialReconnectDelay)
             const subscriptions = fixture.subscriptions
             wait(300)
             compare(fixture.subscriptions, subscriptions)
@@ -280,6 +340,8 @@ Item {
 
         function test_invalidStateDeadlineIsNotExtendedByFurtherInvalidStates() {
             backend.connectionTimeout = 150
+            backend.initialReconnectDelay = 50
+            backend.reconnectDelay = 50
             fixture.push("state", {})
             tryCompare(backend, "ready", false)
             const flood = createTemporaryQmlObject('import QtQuick; Timer { interval: 40; repeat: true }', fixture)

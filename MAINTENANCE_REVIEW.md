@@ -17,9 +17,10 @@ by this maintenance work.
 
 ## Toolchain decision
 
-The official [Node release index](https://nodejs.org/dist/index.json) lists
-24.22.0 as Krypton LTS and 26.12.0 as Current. CI tests 24.22.0; the supported
-engine stays `^24.11.0`. Bun 1.4.3 remains the stable package-manager/runtime pin.
+During this 2026-10-15 review, the official [Node release index](https://nodejs.org/dist/index.json)
+listed 24.22.0 as Krypton LTS and 26.12.0 as Current. CI tests 24.22.0; the supported
+engine stays `^24.11.0`. Bun 1.4.3 was the package-manager/runtime pin at that
+revision (subsequently bumped to Bun 1.4.4 in `package.json` and workflows).
 Packaged servers embed Bun and do not need either development runtime installed.
 
 TypeScript remains 6.0.3: typescript-eslint 8.71.2 declares

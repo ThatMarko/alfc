@@ -53,7 +53,8 @@ Item {
     property real lastClockCheckAt: 0
     property real activityExpectedSince: 0
     property bool receivedActivityInCurrentPeriod: false
-    property int reconnectDelay: 1000
+    property int initialReconnectDelay: 1000
+    property int reconnectDelay: initialReconnectDelay
     property bool quickReconnect: false
     property int activityStaleTimeout: 10000
     property int heartbeatInterval: 25000
@@ -89,7 +90,7 @@ Item {
 
     function reconnect() {
         reconnectTimer.stop()
-        reconnectDelay = 1000
+        reconnectDelay = root.initialReconnectDelay
         lastError = ""
         lastPongTime = 0
         failPendingRequests(i18n("Backend connection was reset before the request completed."))
@@ -98,6 +99,18 @@ Item {
         freshnessTimer.stop()
         socket.active = false
         root.quickReconnect = true
+        reconnectTimer.start()
+    }
+
+    function retryWithBackoff() {
+        reconnectTimer.stop()
+        lastPongTime = 0
+        failPendingRequests(i18n("Backend connection timed out before the request completed."))
+        clearCachedData()
+        keepaliveTimer.stop()
+        freshnessTimer.stop()
+        socket.active = false
+        root.quickReconnect = false
         reconnectTimer.start()
     }
 
@@ -214,6 +227,7 @@ Item {
                 return
             }
             connectionWatchdog.stop()
+            root.reconnectDelay = root.initialReconnectDelay
             root.lastError = ""
             root.latestState = data.data
             root.lastStateAt = Date.now()
@@ -291,9 +305,8 @@ Item {
 
     function applyTune(pl1, pl2) {
         if (!root.ready || root.latestState.isCpuTuningAvailable !== true
-                || !Protocol.isIntegerInRange(pl1, 0, 200)
-                || !Protocol.isIntegerInRange(pl2, 0, 200)) {
-            return root.rejectRequest("tune", i18n("Enter whole CPU power limits from 0 to 200 watts."))
+                || !Protocol.isPowerLimits(pl1, pl2)) {
+            return root.rejectRequest("tune", i18n("Enter whole CPU power limits: PL1 from 15 to 115 W and PL2 from 15 to 150 W, with PL1 no higher than PL2."))
         }
         return sendRequest("tune", {
             pl1: pl1,
@@ -316,7 +329,6 @@ Item {
                 root.lastError = ""
                 root.lastPongTime = Date.now()
                 root.lastClockCheckAt = root.lastPongTime
-                root.reconnectDelay = 1000
                 reconnectTimer.stop()
                 // Completing the handshake starts a separate grace period
                 // for this connection's first validated settings snapshot.
@@ -383,7 +395,7 @@ Item {
 
         onTriggered: {
             console.warn("BackendConnection: Connection readiness timed out, forcing reconnect")
-            root.reconnect()
+            root.retryWithBackoff()
         }
     }
 
@@ -439,7 +451,7 @@ Item {
             if (root.lastPongTime > 0
                     && Date.now() - root.lastPongTime > root.heartbeatTimeout) {
                 console.warn("BackendConnection: Pong timeout, forcing reconnect")
-                root.reconnect()
+                root.retryWithBackoff()
             }
         }
     }
