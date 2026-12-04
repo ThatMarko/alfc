@@ -351,6 +351,12 @@ Item {
             tryCompare(widget.connection, "status", "online")
             verify(widget.tooltipText.indexOf("Critical temperature") >= 0)
             verify(widget.tooltipText.indexOf("100% emergency speed") >= 0)
+
+            fixture.push(fixture.lastPeer(), "fancontrolactivity", {
+                avgCPUTemp: 60, avgGPUTemp: 55, appliedSpeed: 100, target: 100, sensorFailure: true
+            })
+            tryCompare(widget.connection, "status", "sensors")
+            verify(widget.tooltipText.indexOf("Last acknowledged fan command 100% (target 100%)") >= 0)
         }
 
         function test_widgetLaunchKeyboardLayoutAndEscaping() {

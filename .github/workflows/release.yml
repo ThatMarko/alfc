@@ -46,6 +46,14 @@ jobs:
       - name: Run checks
         run: bun run all-checks
 
+      - name: Verify documentation links
+        run: bun run check:docs
+
+      - name: Verify WMI output packing
+        run: |
+          c++ -std=c++17 -Wall -Wextra -Werror server/native/windows/wmidll/WmiOutput.test.cpp -o /tmp/alfc-wmi-output-test
+          /tmp/alfc-wmi-output-test
+
       - name: Get version from tag
         id: version
         run: echo "version=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"

@@ -97,11 +97,7 @@ class HardwareChannel {
   }
 
   request(operation: HardwareOperation, timeout = 5000) {
-    if (
-      this.cleanupPromise &&
-      operation.kind !== "cleanupWmi" &&
-      operation.kind !== "cleanupCpu"
-    ) {
+    if (this.cleanupPromise && operation.kind !== "cleanupWmi") {
       return Promise.reject(
         new Error(`Windows ${this.name} hardware services are closing`),
       );
@@ -142,10 +138,7 @@ class HardwareChannel {
       }
       try {
         if (this.worker && !this.failure) {
-          await this.request(
-            { kind: this.name === "wmi" ? "cleanupWmi" : "cleanupCpu" },
-            2000,
-          );
+          await this.request({ kind: "cleanupWmi" }, 2000);
         }
       } finally {
         this.closed = true;

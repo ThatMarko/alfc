@@ -624,8 +624,15 @@ describe("fan-control", () => {
     state.doFixedSpeed = true;
     state.fixedPercentage = 0;
     await fanControl();
+    // Startup fails hot instead of stopping fans blindly before the first read,
+    // then drops to fixed 0% once healthy temperatures are confirmed.
+    expect(mockedSetCall).toHaveBeenLastCalledWith("0x47", "SetGPUFanDuty", {
+      Data: fanPercentToSpeed(100),
+    });
     await vi.advanceTimersByTimeAsync(CYCLE_DURATION);
-    // Fixed 0% is applied at startup while temperatures are unknown.
+    expect(mockedSetCall).toHaveBeenLastCalledWith("0x47", "SetGPUFanDuty", {
+      Data: fanPercentToSpeed(0),
+    });
     mockTemperatures(96, 30);
     await vi.advanceTimersByTimeAsync(CYCLE_DURATION);
     expect(mockedSetCall).toHaveBeenLastCalledWith(
@@ -654,15 +661,18 @@ describe("fan-control", () => {
     state.fixedPercentage = 0;
     mockedGetCall.mockRejectedValue(new Error("sensor unavailable"));
     await fanControl();
+    // Startup already fails hot before the first sample, and failed
+    // collections keep fans at 100% without ever issuing a 0% stop.
+    expect(mockedSetCall).toHaveBeenLastCalledWith("0x47", "SetGPUFanDuty", {
+      Data: fanPercentToSpeed(100),
+    });
     await vi.advanceTimersByTimeAsync(CYCLE_DURATION);
-    // Startup applied 0% before the first sample; the failed collection
-    // must not leave the fans stopped with unknown temperatures.
-    await vi.advanceTimersByTimeAsync(CYCLE_DURATION);
-    expect(mockedSetCall).toHaveBeenLastCalledWith(
-      expect.any(String),
-      expect.any(String),
-      { Data: fanPercentToSpeed(100) },
-    );
+    expect(mockedSetCall).not.toHaveBeenCalledWith("0x6b", "SetFixedFanSpeed", {
+      Data: fanPercentToSpeed(0),
+    });
+    expect(mockedSetCall).not.toHaveBeenCalledWith("0x47", "SetGPUFanDuty", {
+      Data: fanPercentToSpeed(0),
+    });
   });
 
   it("restarts the cooling delay after fixed mode even when its sensors failed", async () => {
@@ -1143,6 +1153,8 @@ describe("fan-control", () => {
     state.doFixedSpeed = true;
     state.fixedPercentage = 0;
     await fanControl();
+    // Wait for startup fail-hot to settle to fixed 0% at healthy temperatures.
+    await waitUntilFanPercent(0);
     mockTemperatures(96, 60);
     await waitUntilFanPercent(100);
 
@@ -1178,5 +1190,65 @@ describe("fan-control", () => {
         sensorFailure: true,
       }),
     );
+  });
+
+  it("handles a deferred fail-hot recovery write that rejects after its bounded wait without unhandled rejections", async () => {
+    const warning = vi
+      .spyOn(console, "warn")
+      .mockImplementation(() => undefined);
+    type UnhandledRejectionEvents = {
+      on(
+        event: "unhandledRejection",
+        listener: (reason: unknown) => void,
+      ): unknown;
+      off(
+        event: "unhandledRejection",
+        listener: (reason: unknown) => void,
+      ): unknown;
+    };
+    const nodeProcess = process as unknown as UnhandledRejectionEvents;
+    let unhandled = 0;
+    const onUnhandled = () => {
+      unhandled++;
+    };
+    nodeProcess.on("unhandledRejection", onUnhandled);
+
+    try {
+      await fanControl();
+      await waitUntilFanPercent(15);
+      mockedSetCall.mockClear();
+
+      let releaseRead: (() => void) | undefined;
+      let rejectWrite: ((err: Error) => void) | undefined;
+      mockedGetCall.mockImplementation(
+        () =>
+          new Promise<number>((resolve) => {
+            releaseRead ??= () => resolve(40);
+          }),
+      );
+      mockedSetCall.mockImplementation(
+        () =>
+          new Promise<void>((_, reject) => {
+            rejectWrite ??= reject;
+          }),
+      );
+
+      await vi.advanceTimersByTimeAsync(
+        CYCLE_DURATION + SENSOR_READ_TIMEOUT + 1_000,
+      );
+      // Reject the deferred recovery write AFTER the 1 s bounded wait expired.
+      rejectWrite?.(new Error("late EC write failure"));
+      releaseRead?.();
+      await vi.advanceTimersByTimeAsync(10);
+
+      expect(unhandled).toBe(0);
+      expect(warning).toHaveBeenCalledWith(
+        "[FanControl] Deferred fail-hot fan write failed:",
+        expect.any(Error),
+      );
+    } finally {
+      nodeProcess.off("unhandledRejection", onUnhandled);
+      warning.mockRestore();
+    }
   });
 });

@@ -279,7 +279,8 @@ Automatic startup commands the highest configured target before the first sensor
 collection. It retains that safe target through failed initial collections, then
 applies the measured curve target immediately when a valid collection arrives.
 The ordinary cooling delay starts after that first measured target. Fixed-mode
-startup applies the user's stored fixed percentage instead.
+startup applies the user's stored fixed percentage, except fixed 0%, which fails
+hot until the first healthy collection confirms non-critical temperatures.
 
 `appliedSpeed` is the last requested percentage whose paired fan writes completed
 successfully at the native interface. It is not tachometer feedback, actual RPM,

@@ -443,11 +443,13 @@ export async function fanControl() {
   await initFanControl(runId);
   if (isFanControlShuttingDown || runId !== fanControlRunId) return;
   // Before the first valid thermal sample, use the same fail-hot policy as a
-  // failed collection. Never replace BIOS control with a minimum blind speed.
+  // failed collection. Never replace BIOS control with a minimum blind speed
+  // or a blind 0% fan stop before temperatures are confirmed.
   let needsFirstAutomaticTarget = !state.doFixedSpeed;
-  let appliedPercentage = state.doFixedSpeed
-    ? state.fixedPercentage
-    : highestFanTarget();
+  let appliedPercentage =
+    state.doFixedSpeed && state.fixedPercentage > 0
+      ? state.fixedPercentage
+      : Math.max(highestFanTarget(), MIN_EMERGENCY_FAN_PERCENT);
   await writeFanPercentage(appliedPercentage);
   if (isFanControlShuttingDown || runId !== fanControlRunId) return;
 

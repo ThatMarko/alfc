@@ -84,7 +84,10 @@ server, web UI, and widget. Errors use
 `INVALID_RANGE` or `INVALID_PAYLOAD`; `INVALID_DATA` and `INVALID_FAN_TABLE` are
 not emitted wire codes. When loading a persisted configuration on upgrade,
 fields that fail these bounds reset individually to safe defaults while
-independently valid settings are preserved.
+independently valid settings are preserved. When upgrading separately installed
+Plasma or Omarchy clients alongside an existing service, upgrade the backend
+first or together so legacy settings are migrated before stricter clients
+validate incoming state snapshots.
 
 A configuration acknowledgement and the paired-command result in telemetry have
 different meanings. Stored inactive percentages and curves can be accepted before

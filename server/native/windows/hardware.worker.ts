@@ -38,9 +38,6 @@ async function execute(operation: HardwareOperation) {
     case "cleanupWmi":
       acpi.wmiCleanup();
       return;
-    case "cleanupCpu":
-      cpuoc.cpuocCleanup();
-      return;
   }
 }
 

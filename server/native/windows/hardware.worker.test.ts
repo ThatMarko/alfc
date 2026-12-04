@@ -141,4 +141,52 @@ describe("Windows hardware worker", () => {
       expect.any(Error),
     );
   });
+
+  it("dispatches wmiInit, tuneInit, set, cleanupWmi, and plain error responses", async () => {
+    wmiInitMock.mockResolvedValueOnce(undefined);
+    tuneInitMock.mockResolvedValueOnce(undefined);
+    setCallMock.mockRejectedValueOnce(new Error("EC write rejected"));
+    wmiCleanupMock.mockReturnValueOnce(undefined);
+
+    await import("./hardware.worker");
+    const ops: HardwareRequest[] = [
+      { id: 1, operation: { kind: "wmiInit" } },
+      { id: 2, operation: { kind: "tuneInit" } },
+      {
+        id: 3,
+        operation: {
+          kind: "set",
+          methodId: "0x6b",
+          methodName: "SetFixedFanSpeed",
+          args: { Data: 120 },
+        },
+      },
+      { id: 4, operation: { kind: "cleanupWmi" } },
+    ];
+    for (const data of ops) {
+      mockSelf.onmessage?.({ data } as MessageEvent<HardwareRequest>);
+    }
+
+    await vi.waitFor(() => {
+      expect(mockSelf.postMessage).toHaveBeenCalledTimes(4);
+    });
+
+    expect(wmiInitMock).toHaveBeenCalledOnce();
+    expect(tuneInitMock).toHaveBeenCalledOnce();
+    expect(setCallMock).toHaveBeenCalledWith("0x6b", "SetFixedFanSpeed", {
+      Data: 120,
+    });
+    expect(wmiCleanupMock).toHaveBeenCalledOnce();
+    expect(mockSelf.postMessage.mock.calls.map(([msg]) => msg)).toEqual([
+      { id: 1, ok: true, result: undefined },
+      { id: 2, ok: true, result: undefined },
+      {
+        id: 3,
+        ok: false,
+        error: "EC write rejected",
+        restartRequired: false,
+      },
+      { id: 4, ok: true, result: undefined },
+    ] satisfies HardwareResponse[]);
+  });
 });
