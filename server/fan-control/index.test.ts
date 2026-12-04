@@ -1084,7 +1084,17 @@ describe("fan-control", () => {
     );
 
     releaseNative?.();
+    mockTemperatures(40, 40);
     await vi.advanceTimersByTimeAsync(CYCLE_DURATION);
+    // Once the stalled native queue releases, the single queued fail-hot pair
+    // completes in order and monitoring resumes with healthy telemetry.
+    expect(mockedSetCall.mock.calls.slice(0, 2)).toEqual([
+      ["0x6b", "SetFixedFanSpeed", { Data: fanPercentToSpeed(100) }],
+      ["0x47", "SetGPUFanDuty", { Data: fanPercentToSpeed(100) }],
+    ]);
+    expect(mockedPublishActivity).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sensorFailure: false }),
+    );
   });
 
   it("keeps fixed 0% floored during sensor failure even after the recovery write and manual 0% commands", async () => {

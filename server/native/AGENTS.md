@@ -60,7 +60,7 @@ RAPL checks package zero in these locations, in order:
 2. `/sys/class/powercap/intel-rapl:0`
 3. `/sys/class/powercap/intel-rapl-mmio:0`
 
-Resolve `constraint_0` / `constraint_1` through their optional `long_term` and `short_term` names; use legacy index ordering only when both names are absent. Sysfs power values are microwatts. Missing constraints, unsupported hardware, permission errors, clamping and failed restoration must not produce a success acknowledgement. This implementation targets a single Intel laptop CPU package; it is not a general multi-package power manager.
+Resolve `constraint_0` / `constraint_1` through their optional `long_term` and `short_term` names, inferring a single unnamed slot from the other valid name and using legacy index ordering only when both names are absent; skip zones with unknown or duplicate nonempty names, or unreadable/malformed power-limit files. Sysfs power values are microwatts. Missing constraints, unsupported hardware, permission errors, clamping and failed restoration must not produce a success acknowledgement. This implementation targets a single Intel laptop CPU package; it is not a general multi-package power manager.
 
 Intel package zones expose an independent `enabled` attribute. Require a readable value of `1` during discovery, before writes, and when verifying application or rollback. Matching power-limit readbacks alone do not establish that PL1 enforcement is enabled. Never enable a zone implicitly; a disabled, missing or unreadable enable state rejects tuning, and an unverifiable rollback retains the permanent restart requirement.
 
