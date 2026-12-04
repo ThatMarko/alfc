@@ -57,8 +57,9 @@ reduce performance.
 Two emergency behaviors override the curves. If temperature sensors fail,
 automatic mode commands the highest speed anywhere in either curve, and a
 fixed target of 0% fails hot instead of holding the fans stopped. At or above
-95°C on either sensor, the controller commands full speed immediately in both
-modes, whatever the active curve or fixed target is.
+95°C on either sensor, the controller latches full speed immediately in both
+modes — overriding manual lower writes and holding through sensor failures
+until healthy readings drop below 90°C.
 
 If an individual field is invalid (for example, when upgrading a legacy config
 whose fan curve or 0–200 W power limits no longer meet the tightened bounds),

@@ -15,6 +15,9 @@ const FIXED_MODE_SAMPLES_PER_CYCLE = 1;
 // close to typical mobile thermal limits, so it never overrides a curve
 // that is still ramping normally at 90°C.
 const CRITICAL_TEMP_C = 95;
+// Require a 5°C drop before releasing a latched critical override so
+// temperatures oscillating around 94–96°C cannot chatter fans in fixed mode.
+const CRITICAL_TEMP_RELEASE_C = 90;
 const EMERGENCY_FAN_PERCENT = 100;
 // A fail-hot target must actually move air. Legacy configs can hold tables
 // whose fastest entry is far below this; the emergency path floors it.
@@ -37,10 +40,10 @@ let appliedFanPercentage: number | null = null;
 let manualWriteVersion = 0;
 let pendingManualWrites = 0;
 let requiresBiosRestore = false;
-type ThermalOverride =
-  | { kind: "critical"; target: number }
-  | { kind: "sensor-fixed-zero"; target: number };
-let activeThermalOverride: ThermalOverride | null = null;
+// Track critical thermal latch and active sensor failure independently so a
+// recovery write or mode change never clears an active safety floor.
+let criticalThermalLatch = false;
+let sensorsFailing = false;
 // At most one deferred recovery write may remain queued behind a wedged native
 // sensor read so later cycles keep publishing sensorFailure telemetry without
 // stacking duplicate writes on the native queue.
@@ -89,7 +92,8 @@ export function startFanControlShutdown() {
   isFanControlShuttingDown = true;
   fanControlRunId++;
   cleanupFanControlIntervals();
-  activeThermalOverride = null;
+  criticalThermalLatch = false;
+  sensorsFailing = false;
   pendingRecoveryWrite = null;
 }
 
@@ -133,17 +137,11 @@ export async function applyFixedFan(percent: number) {
 }
 
 function effectiveFanPercent(requested: number): number {
-  if (!activeThermalOverride) {
-    return requested;
+  if (criticalThermalLatch) {
+    return Math.max(requested, EMERGENCY_FAN_PERCENT);
   }
-  if (activeThermalOverride.kind === "critical") {
-    return Math.max(requested, activeThermalOverride.target);
-  }
-  if (activeThermalOverride.kind === "sensor-fixed-zero") {
-    if (requested === 0) {
-      return Math.max(requested, activeThermalOverride.target);
-    }
-    activeThermalOverride = null;
+  if (sensorsFailing && requested === 0) {
+    return Math.max(highestFanTarget(), MIN_EMERGENCY_FAN_PERCENT);
   }
   return requested;
 }
@@ -438,7 +436,8 @@ export async function fanControl() {
 
   cleanupFanControlIntervals();
   const runId = ++fanControlRunId;
-  activeThermalOverride = null;
+  criticalThermalLatch = false;
+  sensorsFailing = false;
   pendingRecoveryWrite = null;
 
   await initFanControl(runId);
@@ -548,7 +547,8 @@ export async function fanControl() {
     if (isCycleInFlight) {
       return;
     }
-    if (pendingManualWrites > 0 && activeThermalOverride === null) return;
+    if (pendingManualWrites > 0 && !criticalThermalLatch && !sensorsFailing)
+      return;
     const cycleWriteVersion = manualWriteVersion;
 
     isCycleInFlight = true;
@@ -591,11 +591,9 @@ export async function fanControl() {
 
       if (collection.status === "failed") {
         cycleSensorFailure = true;
-        if (collection.critical || activeThermalOverride?.kind === "critical") {
-          activeThermalOverride = {
-            kind: "critical",
-            target: EMERGENCY_FAN_PERCENT,
-          };
+        sensorsFailing = true;
+        if (collection.critical || criticalThermalLatch) {
+          criticalThermalLatch = true;
           cycleTarget = EMERGENCY_FAN_PERCENT;
           if (appliedFanPercentage !== EMERGENCY_FAN_PERCENT) {
             if (await writeRecoveryFanPercentage(EMERGENCY_FAN_PERCENT)) {
@@ -631,14 +629,6 @@ export async function fanControl() {
               ? Math.max(highestFanTarget(), MIN_EMERGENCY_FAN_PERCENT)
               : state.fixedPercentage;
           cycleTarget = fixedTarget;
-          if (state.fixedPercentage === 0) {
-            activeThermalOverride = {
-              kind: "sensor-fixed-zero",
-              target: fixedTarget,
-            };
-          } else {
-            activeThermalOverride = null;
-          }
           if (appliedFanPercentage !== fixedTarget) {
             const writeVersion =
               state.fixedPercentage === 0 ? undefined : cycleWriteVersion;
@@ -693,19 +683,20 @@ export async function fanControl() {
 
       const { avgCPUTemp, avgGPUTemp } = collection;
       lastAverages = { avgCPUTemp, avgGPUTemp };
+      sensorsFailing = false;
+      const peakTemp = Math.max(avgCPUTemp, avgGPUTemp);
 
       // At or above the critical temperature the hardware is in thermal
       // danger. Command full speed immediately, whatever mode or curve is
       // active — a fixed 0% or a slow ramp must not hold the fans back
-      // while the machine is hot.
+      // while the machine is hot. Hold the latch until temperatures drop
+      // below CRITICAL_TEMP_RELEASE_C to avoid rapid 0%/100% chatter.
       if (
         collection.critical ||
-        Math.max(avgCPUTemp, avgGPUTemp) >= CRITICAL_TEMP_C
+        peakTemp >= CRITICAL_TEMP_C ||
+        (criticalThermalLatch && peakTemp >= CRITICAL_TEMP_RELEASE_C)
       ) {
-        activeThermalOverride = {
-          kind: "critical",
-          target: EMERGENCY_FAN_PERCENT,
-        };
+        criticalThermalLatch = true;
         cycleTarget = EMERGENCY_FAN_PERCENT;
         if (appliedFanPercentage !== EMERGENCY_FAN_PERCENT) {
           if (await writeFanPercentage(EMERGENCY_FAN_PERCENT)) {
@@ -724,8 +715,7 @@ export async function fanControl() {
         return;
       }
 
-      // Healthy non-critical readings clear any active thermal override.
-      activeThermalOverride = null;
+      criticalThermalLatch = false;
 
       if (state.doFixedSpeed) {
         needsFirstAutomaticTarget = false;

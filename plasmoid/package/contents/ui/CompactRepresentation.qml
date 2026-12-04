@@ -73,12 +73,12 @@ Item {
     readonly property bool criticalThermalOverride: hasTelemetrySnapshot
         && !sensorFailure
         && Math.max(safeActivity.avgCPUTemp, safeActivity.avgGPUTemp) >= 95
-    readonly property bool fixedZeroSensorOverride: hasTelemetrySnapshot
+    readonly property bool fixedSensorOverride: hasTelemetrySnapshot
         && fixedModeEnabled
         && sensorFailure
-        && safeState.fixedPercentage === 0
-        && Math.round(safeActivity.target) > 0
-    readonly property bool fixedOverrideActive: (criticalThermalOverride || fixedZeroSensorOverride)
+        && Math.round(safeActivity.target) > safeState.fixedPercentage
+        && (safeState.fixedPercentage === 0 || Math.round(safeActivity.target) === 100)
+    readonly property bool fixedOverrideActive: (criticalThermalOverride || fixedSensorOverride)
         && Math.round(safeActivity.target) !== safeState.fixedPercentage
     readonly property bool restartRequired: hasState && safeState.restartRequired === true
     readonly property bool showHorizontalPanelDetails: !iconOnly

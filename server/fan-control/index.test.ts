@@ -1086,4 +1086,67 @@ describe("fan-control", () => {
     releaseNative?.();
     await vi.advanceTimersByTimeAsync(CYCLE_DURATION);
   });
+
+  it("keeps fixed 0% floored during sensor failure even after the recovery write and manual 0% commands", async () => {
+    const warning = vi
+      .spyOn(console, "warn")
+      .mockImplementation(() => undefined);
+    state.doFixedSpeed = true;
+    state.fixedPercentage = 0;
+    mockedGetCall.mockRejectedValue(new Error("sensor down"));
+    await fanControl();
+    await vi.advanceTimersByTimeAsync(CYCLE_DURATION);
+    expect(mockedSetCall).toHaveBeenLastCalledWith(
+      expect.any(String),
+      expect.any(String),
+      { Data: fanPercentToSpeed(100) },
+    );
+
+    // A manual 0% write while sensors remain down must stay floored at 100%.
+    mockedSetCall.mockClear();
+    await applyFixedFan(0);
+    expect(mockedSetCall).not.toHaveBeenCalled();
+
+    // Changing from nonzero fixed speed to 0% during sensor failure also floors
+    // immediately instead of stopping fans until the next cycle.
+    state.fixedPercentage = 30;
+    await applyFixedFan(30);
+    expect(mockedSetCall).toHaveBeenLastCalledWith("0x47", "SetGPUFanDuty", {
+      Data: fanPercentToSpeed(30),
+    });
+    state.fixedPercentage = 0;
+    await applyFixedFan(0);
+    expect(mockedSetCall).toHaveBeenLastCalledWith("0x47", "SetGPUFanDuty", {
+      Data: fanPercentToSpeed(100),
+    });
+
+    // Healthy readings clear sensor failure and restore the saved preset.
+    mockTemperatures(50, 50);
+    await vi.advanceTimersByTimeAsync(CYCLE_DURATION);
+    expect(mockedSetCall).toHaveBeenLastCalledWith("0x47", "SetGPUFanDuty", {
+      Data: fanPercentToSpeed(0),
+    });
+    warning.mockRestore();
+  });
+
+  it("holds critical emergency speed with hysteresis until temperatures drop below 90C", async () => {
+    state.doFixedSpeed = true;
+    state.fixedPercentage = 0;
+    await fanControl();
+    mockTemperatures(96, 60);
+    await waitUntilFanPercent(100);
+
+    // 93C is below 95C but within the 90C release hysteresis band: hold 100%.
+    mockedSetCall.mockClear();
+    mockTemperatures(93, 60);
+    await vi.advanceTimersByTimeAsync(CYCLE_DURATION);
+    expect(mockedSetCall).not.toHaveBeenCalled();
+    expect(mockedPublishActivity).toHaveBeenLastCalledWith(
+      expect.objectContaining({ appliedSpeed: 100, target: 100 }),
+    );
+
+    // Dropping below 90C releases the latch and restores fixed 0%.
+    mockTemperatures(89, 60);
+    await waitUntilFanPercent(0);
+  });
 });

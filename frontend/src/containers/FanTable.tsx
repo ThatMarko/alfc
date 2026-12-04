@@ -22,7 +22,7 @@ function toItems(table: readonly (readonly [number, number])[]): FanTableItems {
   );
 }
 
-const DECIMAL_PATTERN = /^[+-]?(?:\d+\.?\d*|\.\d+)$/;
+const DECIMAL_PATTERN = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 
 function matchesSavedNumber(raw: string, saved: number | undefined): boolean {
   const trimmed = raw.trim();

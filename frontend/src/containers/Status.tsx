@@ -5,8 +5,12 @@ export function Status({ disabled }: { disabled: boolean }) {
   const { isConnected, state, activity, isActivityStale } = useWebSocket();
   const readings = disabled ? null : activity;
   const sensorFailure = readings?.sensorFailure === true;
-  const fixedNonZeroSensorFailure =
-    sensorFailure && state?.doFixedSpeed === true && state.fixedPercentage > 0;
+  const fixedRetainingPresetOnSensorFailure =
+    sensorFailure &&
+    state?.doFixedSpeed === true &&
+    state.fixedPercentage > 0 &&
+    readings !== null &&
+    Math.round(readings.target) === state.fixedPercentage;
   const telemetryStale = !disabled && isConnected && isActivityStale;
   const unconfirmed = readings !== null && readings.appliedSpeed === null;
   const criticalThermalOverride =
@@ -79,7 +83,7 @@ export function Status({ disabled }: { disabled: boolean }) {
       )}
       {sensorFailure && (
         <p className="telemetry-notice" role="alert">
-          {fixedNonZeroSensorFailure
+          {fixedRetainingPresetOnSensorFailure
             ? "Sensor error. Temperature readings are stale. Fixed mode retains your configured fan speed while sensors are unavailable."
             : "Sensor error. Temperature readings are stale. The backend is applying its fail-hot sensor failure policy while sensors are unavailable."}
         </p>

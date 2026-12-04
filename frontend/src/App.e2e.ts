@@ -977,6 +977,20 @@ test("sensor failure alert describes retained speed in nonzero fixed mode", asyn
   await expect(
     page.getByText(/Fixed mode retains your configured fan speed/),
   ).toBeVisible();
+
+  // If a critical thermal emergency is latched during sensor failure, the
+  // backend overrides the fixed preset to 100% and must not claim it is retained.
+  server.send({
+    kind: "fancontrolactivity",
+    data: {
+      appliedSpeed: 100,
+      avgCPUTemp: 60,
+      avgGPUTemp: 55,
+      target: 100,
+      sensorFailure: true,
+    },
+  });
+  await expect(page.getByText(/fail-hot/)).toBeVisible();
   expect(server.errors).toEqual([]);
 });
 
@@ -998,6 +1012,16 @@ test("clearing a saved zero fan-table field enables Reload", async ({
   await reload.click();
   await expect(temperature).toHaveValue("0");
   await expect(reload).toBeDisabled();
+
+  // Clearing the last row temperature also disables Append so it cannot insert 1°C.
+  const lastTemp = page.getByLabel("CPU temperature for row 2");
+  const append = page.getByRole("button", {
+    name: "Append CPU fan curve row",
+    exact: true,
+  });
+  await expect(append).toBeEnabled();
+  await lastTemp.fill("");
+  await expect(append).toBeDisabled();
   expect(server.requests).toEqual([]);
   expect(server.errors).toEqual([]);
 });
@@ -1024,5 +1048,15 @@ test("cpu tuning helper states the exact power limits", async ({ page }) => {
       "PL1 from 15 to 115 W and PL2 from 15 to 150 W, with PL1 no higher than PL2.",
     ),
   ).toBeVisible();
+  const tuning = page.getByRole("region", { name: "CPU power limits" });
+  await tuning.getByLabel("PL1 power limit in watts").fill("100");
+  await tuning.getByLabel("PL2 power limit in watts").fill("80");
+  await tuning.getByRole("button", { name: "Apply" }).click();
+  await expect(
+    page.getByText(
+      "PL1 must be a whole number from 15 to 115 watts and PL2 from 15 to 150 watts, with PL1 no higher than PL2.",
+    ),
+  ).toBeVisible();
+  expect(server.requests).toEqual([]);
   expect(server.errors).toEqual([]);
 });

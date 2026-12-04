@@ -143,6 +143,16 @@ export function FanTableEditor({
     );
   });
 
+  const lastRawTemp = value.at(-1)?.[0]?.trim() ?? "";
+  const lastTemp = lastRawTemp === "" ? Number.NaN : Number(lastRawTemp);
+  const canAppendRow =
+    !disabled &&
+    value.length < MAX_FAN_TABLE_ENTRIES &&
+    (value.length === 0 ||
+      (Number.isFinite(lastTemp) &&
+        lastTemp >= 0 &&
+        lastTemp < MAX_EMERGENCY_FAN_TEMP));
+
   return (
     <div>
       <table aria-label={`${label} fan curve`}>
@@ -165,17 +175,13 @@ export function FanTableEditor({
       <button
         type="button"
         aria-label={`Append ${label} fan curve row`}
-        disabled={
-          disabled ||
-          value.length >= MAX_FAN_TABLE_ENTRIES ||
-          Number(value.at(-1)?.[0] ?? 0) >= MAX_EMERGENCY_FAN_TEMP
-        }
+        disabled={!canAppendRow}
         onClick={() => {
           const last = value.at(-1);
-          const previousTemperature = Number(last?.[0] ?? 0);
-          const temperature = Number.isFinite(previousTemperature)
-            ? Math.min(MAX_EMERGENCY_FAN_TEMP, previousTemperature + 1)
-            : 0;
+          const temperature =
+            value.length === 0
+              ? 0
+              : Math.min(MAX_EMERGENCY_FAN_TEMP, Math.max(0, lastTemp + 1));
           onChange([
             ...value,
             [String(temperature), last?.[1] ?? "0", crypto.randomUUID()],
