@@ -1149,4 +1149,24 @@ describe("fan-control", () => {
     mockTemperatures(89, 60);
     await waitUntilFanPercent(0);
   });
+
+  it("treats implausibly high EC sentinel temperatures (>150C) as sensor failure and fails hot", async () => {
+    await fanControl();
+    await waitUntilFanPercent(15);
+    mockTemperatures(65, 55);
+    await vi.advanceTimersByTimeAsync(CYCLE_DURATION);
+
+    // 255 (0xFF) is a common EC error byte, not a valid temperature measurement.
+    mockTemperatures(255, 55);
+    await waitUntilFanPercent(100);
+    expect(mockedPublishActivity).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        appliedSpeed: 100,
+        avgCPUTemp: 65,
+        avgGPUTemp: 55,
+        target: 100,
+        sensorFailure: true,
+      }),
+    );
+  });
 });

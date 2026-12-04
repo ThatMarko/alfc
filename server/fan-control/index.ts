@@ -18,6 +18,9 @@ const CRITICAL_TEMP_C = 95;
 // Require a 5°C drop before releasing a latched critical override so
 // temperatures oscillating around 94–96°C cannot chatter fans in fixed mode.
 const CRITICAL_TEMP_RELEASE_C = 90;
+// Readings above 150°C (for example a 0xFF/255 EC read-error byte) cannot be
+// real silicon temperatures; treat them as sensor failures and fail hot.
+const MAX_PLAUSIBLE_TEMP_C = 150;
 const EMERGENCY_FAN_PERCENT = 100;
 // A fail-hot target must actually move air. Legacy configs can hold tables
 // whose fastest entry is far below this; the emergency path floors it.
@@ -235,14 +238,6 @@ async function writeRecoveryFanPercentage(
   }
 }
 
-// Both CPU and GPU fan are set to the same speed
-// due to the shared heat pipes.
-export function setFixedFan(percent: number) {
-  void applyFixedFan(percent).catch((error) =>
-    console.warn("[FanControl] Failed to apply fixed fan speed:", error),
-  );
-}
-
 // Inverse of initFanControl() — must be updated if initFanControl changes.
 export async function restoreAutoFanControl() {
   // Shutdown drains the fan-write queue first, but a hung write must not
@@ -310,7 +305,12 @@ async function readSensor(
     // must neither become unhandled nor permit another queued sensor request.
     void read.then(release, release);
     const result = await withReadTimeout(read);
-    if (typeof result !== "number" || !Number.isFinite(result) || result < 0)
+    if (
+      typeof result !== "number" ||
+      !Number.isFinite(result) ||
+      result < 0 ||
+      result > MAX_PLAUSIBLE_TEMP_C
+    )
       return "failed";
     return result;
   } catch (error) {

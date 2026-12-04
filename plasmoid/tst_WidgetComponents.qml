@@ -281,6 +281,9 @@ Item {
             compare(fixture.full.connectionSummaryText, "Live telemetry")
             backend.latestActivity = Object.assign({}, backend.latestActivity, {sensorFailure: true})
             compare(fixture.full.connectionSummaryText, "Sensor error")
+            const fanTile = findChild(fixture.full, "fanMetricTile")
+            verify(fanTile !== null)
+            compare(fanTile.subtitle, "Sensor error — target 50%")
         }
 
         function test_fixedFieldHasKeyboardNameAndAcceptsKeyboardApply() {

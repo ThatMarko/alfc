@@ -11,7 +11,12 @@ const {
   fsConstantsMock,
   stateRuntime,
 } = vi.hoisted(() => {
-  const fileMock = { chmod: vi.fn(), writeFile: vi.fn(), close: vi.fn() };
+  const fileMock = {
+    chmod: vi.fn(),
+    writeFile: vi.fn(),
+    sync: vi.fn(),
+    close: vi.fn(),
+  };
   return {
     readConfigMock: vi.fn(),
     renameMock: vi.fn().mockResolvedValue(undefined),
@@ -91,6 +96,7 @@ describe("state config loading", () => {
     openMock.mockResolvedValue(fileMock);
     fileMock.chmod.mockResolvedValue(undefined);
     fileMock.writeFile.mockResolvedValue(undefined);
+    fileMock.sync.mockResolvedValue(undefined);
     fileMock.close.mockResolvedValue(undefined);
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
   });
@@ -179,8 +185,15 @@ describe("state config loading", () => {
       );
       expect(write).toHaveBeenCalledWith(expect.any(String));
       expect(fileMock.chmod).toHaveBeenCalledWith(0o600);
+      expect(fileMock.sync).toHaveBeenCalledOnce();
       expect(fileMock.close).toHaveBeenCalledOnce();
       expect(renameMock).toHaveBeenCalledWith(configPath + ".tmp", configPath);
+      expect(
+        fileMock.writeFile.mock.invocationCallOrder[0] as number,
+      ).toBeLessThan(fileMock.sync.mock.invocationCallOrder[0] as number);
+      expect(fileMock.sync.mock.invocationCallOrder[0] as number).toBeLessThan(
+        renameMock.mock.invocationCallOrder[0] as number,
+      );
     },
   );
 
@@ -290,6 +303,17 @@ describe("state config loading", () => {
     await expect(persistState()).rejects.toThrow("chmod failed");
     expect(fileMock.close).toHaveBeenCalledOnce();
     expect(fileMock.writeFile).not.toHaveBeenCalled();
+    expect(renameMock).not.toHaveBeenCalled();
+  });
+
+  it("closes the staged file without replacing settings if fsync fails", async () => {
+    stateRuntime.isDev = false;
+    mockConfigFile(JSON.stringify(VALID_CONFIG));
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    fileMock.sync.mockRejectedValueOnce(new Error("fsync failed"));
+    const { persistState } = await importState();
+    await expect(persistState()).rejects.toThrow("fsync failed");
+    expect(fileMock.close).toHaveBeenCalledOnce();
     expect(renameMock).not.toHaveBeenCalled();
   });
 

@@ -293,6 +293,8 @@ Item {
 
         function test_silentHandshakeDeadlineAndRecovery() {
             backend.connectionTimeout = 150
+            backend.initialReconnectDelay = 50
+            backend.reconnectDelay = 50
             const before = alfcSilentHandshakeProbe.connections
             backend.serverUrl = alfcSilentHandshakeEndpoint
             tryCompare(backend, "quickReconnect", false, 2000)
@@ -304,8 +306,11 @@ Item {
             // Observe real TCP acceptance through repeated retries. Some Qt
             // versions coalesce Connecting across cancellation/reactivation.
             tryVerify(function () { return alfcSilentHandshakeProbe.connections > attempt + 1 }, 2000)
+            // Watchdog retries must back off exponentially rather than resetting to 100ms.
+            verify(backend.reconnectDelay > backend.initialReconnectDelay)
             backend.serverUrl = String(server.url)
             tryCompare(backend, "ready", true, 4000)
+            compare(backend.reconnectDelay, backend.initialReconnectDelay)
             const subscriptions = fixture.subscriptions
             wait(300)
             compare(fixture.subscriptions, subscriptions)
@@ -313,6 +318,8 @@ Item {
 
         function test_initialStateDeadlineIgnoresPongsAndRecovers() {
             backend.connectionTimeout = 150
+            backend.initialReconnectDelay = 50
+            backend.reconnectDelay = 50
             backend.heartbeatInterval = 20
             fixture.autoState = false
             backend.reconnect()
@@ -322,8 +329,10 @@ Item {
             fixture.pongReplies = 0
             tryVerify(function () { return fixture.pongReplies >= 2 }, 1000)
             tryVerify(function () { return fixture.subscriptions >= 3 }, 2000)
+            verify(backend.reconnectDelay > backend.initialReconnectDelay)
             fixture.autoState = true
             tryCompare(backend, "ready", true, 4000)
+            compare(backend.reconnectDelay, backend.initialReconnectDelay)
             const subscriptions = fixture.subscriptions
             wait(300)
             compare(fixture.subscriptions, subscriptions)
@@ -331,6 +340,8 @@ Item {
 
         function test_invalidStateDeadlineIsNotExtendedByFurtherInvalidStates() {
             backend.connectionTimeout = 150
+            backend.initialReconnectDelay = 50
+            backend.reconnectDelay = 50
             fixture.push("state", {})
             tryCompare(backend, "ready", false)
             const flood = createTemporaryQmlObject('import QtQuick; Timer { interval: 40; repeat: true }', fixture)

@@ -207,6 +207,7 @@ export function persistState() {
       // ordinary writable/read-only chmod semantics, not POSIX ACL management.
       await file.chmod(mode);
       await file.writeFile(serialized);
+      await file.sync();
     } finally {
       await file.close();
     }

@@ -217,7 +217,7 @@ describe("websocket contract", () => {
       expect(listener.publish).toHaveBeenCalledTimes(2);
   });
 
-  it("rejects a 17th connection without sending state", () => {
+  it("rejects a 17th connection without sending state", async () => {
     const sockets = Array.from({ length: 16 }, () => {
       const ws = createSocket();
       openSocket(ws);
@@ -235,6 +235,15 @@ describe("websocket contract", () => {
     );
     expect(extra.send).not.toHaveBeenCalled();
     expect(extra.subscribe).not.toHaveBeenCalled();
+
+    // Frames arriving before the 1013 close completes must not enqueue work.
+    await dispatchMessage(extra, {
+      kind: MessageToServerKind.FixedPercentage,
+      data: 90,
+      requestId: "rejected-client",
+    });
+    expect(extra.send).not.toHaveBeenCalled();
+    expect(state.fixedPercentage).not.toBe(90);
   });
 
   it("does not retry a backpressured direct send and terminates its slow peer", async () => {
