@@ -1,5 +1,6 @@
 import React, { useRef } from "react";
 import { MessageToServerKind } from "../../../common/types";
+import { FanCurveGraph } from "../components/FanCurveGraph";
 import { StyledApplyButton } from "../components/StyledApplyButton";
 import {
   useBackendCommand,
@@ -47,7 +48,7 @@ function draftMatchesState(
 
 export function FanTable({ disabled }: { disabled: boolean }) {
   const submitRef = useRef<HTMLButtonElement>(null);
-  const { isConnected, state } = useWebSocket();
+  const { isConnected, state, activity, isActivityStale } = useWebSocket();
   const { isPending: isApplying, runCommand } = useBackendCommand();
   const [cpuTable, setCPUTable] = useBackendDraft(
     toItems(state?.cpuFanTable ?? []),
@@ -58,6 +59,10 @@ export function FanTable({ disabled }: { disabled: boolean }) {
 
   if (!state) return null;
   const isDisabled = disabled || !isConnected;
+  const liveReadings =
+    !isDisabled && !isActivityStale && activity && !activity.sensorFailure
+      ? activity
+      : null;
   const hasUnsavedChanges =
     !draftMatchesState(cpuTable, state.cpuFanTable) ||
     !draftMatchesState(gpuTable, state.gpuFanTable);
@@ -126,6 +131,11 @@ export function FanTable({ disabled }: { disabled: boolean }) {
       <div className="curve-editors">
         <section aria-label="CPU fan curve editor">
           <h3>CPU</h3>
+          <FanCurveGraph
+            label="CPU"
+            items={cpuTable}
+            currentTemp={liveReadings ? liveReadings.avgCPUTemp : null}
+          />
           <FanTableEditor
             disabled={isDisabled || isApplying}
             label="CPU"
@@ -135,6 +145,11 @@ export function FanTable({ disabled }: { disabled: boolean }) {
         </section>
         <section aria-label="GPU fan curve editor">
           <h3>GPU</h3>
+          <FanCurveGraph
+            label="GPU"
+            items={gpuTable}
+            currentTemp={liveReadings ? liveReadings.avgGPUTemp : null}
+          />
           <FanTableEditor
             disabled={isDisabled || isApplying}
             label="GPU"
