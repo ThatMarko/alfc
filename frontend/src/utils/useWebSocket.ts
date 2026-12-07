@@ -19,10 +19,12 @@ export type BackendConnection = {
   state: State | null;
   activity: FanControlActivity | null;
   isActivityStale: boolean;
+  activityStaleSeconds: number | null;
   // True only after the current socket supplies its own validated snapshot.
   isConnected: boolean;
   connectionError: string | null;
   sendRequest: (message: Command, notify?: boolean) => Promise<MessageToClient>;
+  reconnect: () => void;
 };
 
 export const BackendContext = createContext<BackendConnection | null>(null);
