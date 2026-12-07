@@ -395,6 +395,10 @@ export function wmiCleanup() {
 }
 
 if (import.meta.main) {
-  await wmiInit();
-  console.log("RPM1", await getCall("0xe4", "getRpm1"));
+  // Keep module evaluation synchronous so hardware.worker.ts installs its
+  // message handler before Bun delivers early worker messages.
+  void (async () => {
+    await wmiInit();
+    console.log("RPM1", await getCall("0xe4", "getRpm1"));
+  })();
 }

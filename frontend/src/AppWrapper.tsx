@@ -7,7 +7,7 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faFan } from "@fortawesome/free-solid-svg-icons";
 
 export function AppWrapper() {
-  const { isConnected, connectionError, state } = useWebSocket();
+  const { isConnected, connectionError, state, reconnect } = useWebSocket();
 
   return (
     <div className="app-shell">
@@ -60,6 +60,15 @@ export function AppWrapper() {
                     {connectionError ??
                       "Your edits are preserved. Last confirmed settings are shown; changes are disabled until a fresh connection is confirmed."}
                   </p>
+                  <div className="notice-actions">
+                    <button
+                      type="button"
+                      className="reconnect-button"
+                      onClick={reconnect}
+                    >
+                      Reconnect now
+                    </button>
+                  </div>
                 </div>
               )}
               <App />
@@ -79,6 +88,15 @@ export function AppWrapper() {
                 Start the ALFC service on this computer, then keep this page
                 open. It will reconnect automatically.
               </p>
+              <div className="notice-actions">
+                <button
+                  type="button"
+                  className="reconnect-button"
+                  onClick={reconnect}
+                >
+                  Reconnect now
+                </button>
+              </div>
             </section>
           )}
         </ErrorBoundary>
