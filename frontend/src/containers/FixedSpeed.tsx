@@ -18,6 +18,7 @@ export function FixedSpeed({ disabled }: { disabled: boolean }) {
   const { isPending: isApplying, runCommand } = useBackendCommand();
   if (!state) return null;
   const isDisabled = disabled || !isConnected;
+  const sliderValue = parseIntegerInRange(fixedPercentage, 0, 100) ?? 0;
 
   const onSubmit: React.FormEventHandler = (event) => {
     event.preventDefault();
@@ -54,19 +55,32 @@ export function FixedSpeed({ disabled }: { disabled: boolean }) {
       </p>
       <label className="field" style={{ marginTop: 18 }}>
         Fan target (%)
-        <input
-          ref={inputRef}
-          type="number"
-          name="percentage"
-          aria-label="Fixed fan speed percentage"
-          disabled={isDisabled || isApplying}
-          min={0}
-          max={100}
-          required
-          step={1}
-          onChange={(event) => setFixedPercentage(event.target.value)}
-          value={fixedPercentage}
-        />
+        <div className="fixed-speed-controls">
+          <input
+            type="range"
+            className="fixed-speed-slider"
+            aria-label="Fixed fan speed slider"
+            disabled={isDisabled || isApplying}
+            min={0}
+            max={100}
+            step={1}
+            onChange={(event) => setFixedPercentage(event.target.value)}
+            value={sliderValue}
+          />
+          <input
+            ref={inputRef}
+            type="number"
+            name="percentage"
+            aria-label="Fixed fan speed percentage"
+            disabled={isDisabled || isApplying}
+            min={0}
+            max={100}
+            required
+            step={1}
+            onChange={(event) => setFixedPercentage(event.target.value)}
+            value={fixedPercentage}
+          />
+        </div>
       </label>
       <div className="form-actions">
         <span className="helper-text">

@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { runInNewContext } from "node:vm";
+import { setMethods } from "../../common/methods";
 import {
   isFanControlActivity,
   isFanTable,
@@ -33,8 +34,18 @@ describe("KDE Plasma 6 widget QML contract", () => {
     expect(backend).not.toContain("Number.MAX_SAFE_INTEGER");
     expect(backend).toContain("2147483647");
     expect(backend).toContain("property int activityStaleTimeout: 10000");
+    expect(backend).toContain("property int requestTimeout: 60000");
     expect(backend).toContain("requestId: requestId");
     expect(backend).toContain("root.responseRequestId(data)");
+  });
+
+  it("keeps BackendConnection.qml GPU boost opcode aligned with the MOF catalog", () => {
+    const backend = readQml("BackendConnection.qml");
+    const gpuBoost = setMethods.find(
+      (method) => method.name === "SetAIBoostStatus",
+    );
+    expect(gpuBoost).toBeDefined();
+    expect(backend).toContain(`"SetAIBoostStatus", "${gpuBoost!.id}"`);
   });
 
   it("surfaces sensorFailure through the shared acknowledged-command tooltip and both representations", () => {

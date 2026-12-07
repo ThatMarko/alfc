@@ -351,6 +351,26 @@ Item {
             tryCompare(widget.connection, "status", "online")
             verify(widget.tooltipText.indexOf("Critical temperature") >= 0)
             verify(widget.tooltipText.indexOf("100% emergency speed") >= 0)
+            verify(widget.tooltipText.indexOf("Mode: Automatic") >= 0)
+
+            fixture.push(fixture.lastPeer(), "state", {
+                protocolVersion: "1.1",
+                cpuFanTable: [[40, 20], [90, 90]],
+                gpuFanTable: [[40, 20], [90, 90]],
+                fixedPercentage: 55,
+                doFixedSpeed: true,
+                gpuBoost: false,
+                pl1: 45,
+                pl2: 65,
+                isFanControlAvailable: true
+            })
+            fixture.push(fixture.lastPeer(), "fancontrolactivity", {
+                avgCPUTemp: 96, avgGPUTemp: 72, appliedSpeed: null, target: 100
+            })
+            tryCompare(widget.connection, "status", "unconfirmed")
+            verify(widget.tooltipText.indexOf("Mode: Fixed 55%") >= 0)
+            verify(widget.tooltipText.indexOf("Critical temperature") >= 0)
+            verify(widget.tooltipText.indexOf("latest fan write could not be confirmed") >= 0)
 
             fixture.push(fixture.lastPeer(), "fancontrolactivity", {
                 avgCPUTemp: 60, avgGPUTemp: 55, appliedSpeed: 100, target: 100, sensorFailure: true
