@@ -111,6 +111,8 @@ Other request properties are not reflected. Server pushes contain no request
 metadata. Clients must reject pending operations on timeout/disconnect and must
 not replay a write after reconnecting: a lost acknowledgement does not prove that
 hardware rejected the original write.
+Current web and Plasma clients align on a 60-second client-side request timeout
+to tolerate serialized native hardware writes without premature widget timeouts.
 Current web and Plasma clients ignore replies with non-string `methodId` or
 `methodName` metadata, or an `error` without string `data`; malformed replies do
 not settle a pending request. Omitted optional method metadata remains valid.

@@ -2,7 +2,13 @@ import { InfoTooltip } from "../components/InfoTooltip";
 import { useWebSocket } from "../utils/useWebSocket";
 
 export function Status({ disabled }: { disabled: boolean }) {
-  const { isConnected, state, activity, isActivityStale } = useWebSocket();
+  const {
+    isConnected,
+    state,
+    activity,
+    isActivityStale,
+    activityStaleSeconds,
+  } = useWebSocket();
   const readings = disabled ? null : activity;
   const sensorFailure = readings?.sensorFailure === true;
   const fixedRetainingPresetOnSensorFailure =
@@ -22,7 +28,9 @@ export function Status({ disabled }: { disabled: boolean }) {
     : disabled
       ? "Unavailable"
       : telemetryStale
-        ? "Stale"
+        ? activityStaleSeconds !== null
+          ? `Stale (${activityStaleSeconds}s)`
+          : "Stale"
         : sensorFailure
           ? "Sensor error"
           : readings
@@ -75,7 +83,8 @@ export function Status({ disabled }: { disabled: boolean }) {
       </dl>
       {telemetryStale && (
         <p className="telemetry-notice" role="alert">
-          Telemetry is stale. The backend has not sent readings for 10 seconds.{" "}
+          Telemetry is stale. The backend has not sent readings for{" "}
+          {activityStaleSeconds ?? 10} seconds.{" "}
           {readings
             ? "Showing last received readings."
             : "No readings have been received on this connection."}
