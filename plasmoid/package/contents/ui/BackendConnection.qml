@@ -44,7 +44,7 @@ Item {
     property var pendingRequests: ({})
     readonly property int maximumPendingRequests: 64
     property int requestSequence: 0
-    property int requestTimeout: 30000
+    property int requestTimeout: 60000
     property var latestState: null
     property var latestActivity: null
     property real lastPongTime: 0

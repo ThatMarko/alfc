@@ -275,6 +275,63 @@ test("unavailable hardware cannot be changed through disabled controls", async (
   expect(server.errors).toEqual([]);
 });
 
+test("fixed speed slider syncs with numeric input and curve previews track live temperature", async ({
+  page,
+}) => {
+  const server = await backend(page);
+  server.send({
+    kind: "fancontrolactivity",
+    data: {
+      appliedSpeed: 30,
+      avgCPUTemp: 62,
+      avgGPUTemp: 54,
+      target: 30,
+      sensorFailure: false,
+    },
+  });
+
+  await expect(
+    page.getByRole("img", {
+      name: /CPU fan curve preview: 3 points from 40°C \(15%\) to 88°C \(100%\), current temperature 62°C/,
+    }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("img", {
+      name: /GPU fan curve preview: 3 points from 40°C \(15%\) to 83°C \(100%\), current temperature 54°C/,
+    }),
+  ).toBeVisible();
+
+  const slider = page.getByLabel("Fixed fan speed slider");
+  const numeric = page.getByLabel("Fixed fan speed percentage");
+  await slider.fill("75");
+  await expect(numeric).toHaveValue("75");
+
+  const fixedForm = page.getByRole("form", { name: "Fixed speed preset" });
+  await fixedForm.getByRole("button", { name: "Apply" }).click();
+  await expect
+    .poll(() =>
+      server.requests.find((request) => request.kind === "fixedpercentage"),
+    )
+    .toMatchObject({ kind: "fixedpercentage", data: 75 });
+  expect(server.errors).toEqual([]);
+});
+
+test("manual reconnect button triggers an immediate reconnection attempt", async ({
+  page,
+}) => {
+  const server = await backend(page);
+  server.connections.at(-1)?.close();
+  const reconnect = page.getByRole("button", { name: "Reconnect now" });
+  await expect(reconnect).toBeVisible();
+  const socketsBefore = server.connections.length;
+  await reconnect.click();
+  await expect
+    .poll(() => server.connections.length)
+    .toBeGreaterThan(socketsBefore);
+  await expect(page.getByText("Connected", { exact: true })).toBeVisible();
+  expect(server.errors).toEqual([]);
+});
+
 test("disconnect preserves drafts and rejection guidance while requiring a fresh snapshot without replaying writes", async ({
   page,
 }) => {

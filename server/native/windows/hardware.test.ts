@@ -205,4 +205,13 @@ describe("Windows hardware worker bridge", () => {
     );
     expect(worker.terminate).toHaveBeenCalledOnce();
   });
+
+  it("allows tuneInit up to 20 seconds before timing out like wmiInit", async () => {
+    const hardware = await import("./hardware");
+    const pending = hardware.tuneInit();
+    const worker = FakeWorker.instances[0]!;
+    await vi.advanceTimersByTimeAsync(19_999);
+    worker.respond({ id: 1, ok: true });
+    await expect(pending).resolves.toBeUndefined();
+  });
 });
