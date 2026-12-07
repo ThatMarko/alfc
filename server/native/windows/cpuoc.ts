@@ -109,14 +109,18 @@ export function cpuocCleanup() {
 }
 
 if (import.meta.main) {
-  const configPath = path.join(
-    import.meta.dirname,
-    "../../../alfc.config.json",
-  );
-  const { pl1, pl2 } = await import(configPath);
-  console.log("pl1 " + pl1);
-  console.log("pl2 " + pl2);
+  // Keep module evaluation synchronous so hardware.worker.ts installs its
+  // message handler before Bun delivers early worker messages.
+  void (async () => {
+    const configPath = path.join(
+      import.meta.dirname,
+      "../../../alfc.config.json",
+    );
+    const { pl1, pl2 } = await import(configPath);
+    console.log("pl1 " + pl1);
+    console.log("pl2 " + pl2);
 
-  await tuneInit();
-  await tune(pl1, pl2);
+    await tuneInit();
+    await tune(pl1, pl2);
+  })();
 }

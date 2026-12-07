@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import ts from "typescript";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HardwareRequest, HardwareResponse } from "./hardware-protocol";
 
@@ -188,5 +191,28 @@ describe("Windows hardware worker", () => {
       },
       { id: 4, ok: true, result: undefined },
     ] satisfies HardwareResponse[]);
+  });
+
+  it("keeps worker modules free of top-level await", () => {
+    const hasTopLevelAwait = (node: ts.Node): boolean => {
+      if (ts.isAwaitExpression(node)) return true;
+      if (
+        ts.isFunctionLike(node) ||
+        ts.isClassLike(node) ||
+        ts.isModuleBlock(node)
+      ) {
+        return false;
+      }
+      return ts.forEachChild(node, hasTopLevelAwait) ?? false;
+    };
+
+    for (const file of ["acpi.ts", "cpuoc.ts", "hardware.worker.ts"]) {
+      const source = readFileSync(path.join(import.meta.dirname, file), "utf8");
+      const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest);
+      expect(
+        hasTopLevelAwait(ast),
+        `${file} must not use top-level await`,
+      ).toBe(false);
+    }
   });
 });

@@ -18,6 +18,7 @@ export function FixedSpeed({ disabled }: { disabled: boolean }) {
   const { isPending: isApplying, runCommand } = useBackendCommand();
   if (!state) return null;
   const isDisabled = disabled || !isConnected;
+  const sliderValue = parseIntegerInRange(fixedPercentage, 0, 100) ?? 0;
 
   const onSubmit: React.FormEventHandler = (event) => {
     event.preventDefault();
@@ -52,22 +53,36 @@ export function FixedSpeed({ disabled }: { disabled: boolean }) {
       <p className="section-description">
         Use one fan target independent of the temperature curves.
       </p>
-      <label className="field" style={{ marginTop: 18 }}>
-        Fan target (%)
-        <input
-          ref={inputRef}
-          type="number"
-          name="percentage"
-          aria-label="Fixed fan speed percentage"
-          disabled={isDisabled || isApplying}
-          min={0}
-          max={100}
-          required
-          step={1}
-          onChange={(event) => setFixedPercentage(event.target.value)}
-          value={fixedPercentage}
-        />
-      </label>
+      <div className="field" style={{ marginTop: 18 }}>
+        <label htmlFor="fixed-fan-percentage">Fan target (%)</label>
+        <div className="fixed-speed-controls">
+          <input
+            id="fixed-fan-percentage"
+            ref={inputRef}
+            type="number"
+            name="percentage"
+            aria-label="Fixed fan speed percentage"
+            disabled={isDisabled || isApplying}
+            min={0}
+            max={100}
+            required
+            step={1}
+            onChange={(event) => setFixedPercentage(event.target.value)}
+            value={fixedPercentage}
+          />
+          <input
+            type="range"
+            className="fixed-speed-slider"
+            aria-label="Fixed fan speed slider"
+            disabled={isDisabled || isApplying}
+            min={0}
+            max={100}
+            step={1}
+            onChange={(event) => setFixedPercentage(event.target.value)}
+            value={sliderValue}
+          />
+        </div>
+      </div>
       <div className="form-actions">
         <span className="helper-text">
           {state.doFixedSpeed

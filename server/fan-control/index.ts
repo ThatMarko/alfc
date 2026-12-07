@@ -100,6 +100,8 @@ export function startFanControlShutdown() {
   pendingRecoveryWrite = null;
 }
 
+// Gigabyte/Aorus EC firmware scales fixed fan duty across 0..229 (0xE5)
+// rather than the full uint8 0..255 range.
 export function fanPercentToSpeed(percent: number) {
   return Math.ceil((percent / 100.0) * 229);
 }
