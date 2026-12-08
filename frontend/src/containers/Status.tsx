@@ -83,8 +83,7 @@ export function Status({ disabled }: { disabled: boolean }) {
       </dl>
       {telemetryStale && (
         <p className="telemetry-notice" role="alert">
-          Telemetry is stale. The backend has not sent readings for{" "}
-          {activityStaleSeconds ?? 10} seconds.{" "}
+          Telemetry is stale. The backend has not sent readings for 10 seconds.{" "}
           {readings
             ? "Showing last received readings."
             : "No readings have been received on this connection."}

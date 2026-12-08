@@ -301,6 +301,22 @@ test("fixed speed slider syncs with numeric input and curve previews track live 
     }),
   ).toBeVisible();
 
+  server.send({
+    kind: "fancontrolactivity",
+    data: {
+      appliedSpeed: 100,
+      avgCPUTemp: 120,
+      avgGPUTemp: 54,
+      target: 100,
+      sensorFailure: false,
+    },
+  });
+  await expect(
+    page.getByRole("img", {
+      name: /CPU fan curve preview: 3 points from 40°C \(15%\) to 88°C \(100%\), current temperature 120°C/,
+    }),
+  ).toBeVisible();
+
   const slider = page.getByLabel("Fixed fan speed slider");
   const numeric = page.getByLabel("Fixed fan speed percentage");
   await slider.fill("75");
@@ -609,9 +625,10 @@ test("stale telemetry is marked until fresh data arrives and restart guidance pe
   ).toContainText("Stale (10s)");
   await page.clock.fastForward(2000);
   await expect(
-    page.getByText(
-      "Telemetry is stale. The backend has not sent readings for 12 seconds.",
-    ),
+    page.getByRole("alert").filter({
+      hasText:
+        "Telemetry is stale. The backend has not sent readings for 10 seconds.",
+    }),
   ).toBeVisible();
   await expect(
     page.getByLabel("Fan control status", { exact: true }),
