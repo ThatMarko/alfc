@@ -370,6 +370,8 @@ Item {
             tryCompare(widget.connection, "status", "unconfirmed")
             verify(widget.tooltipText.indexOf("Mode: Fixed 55%") >= 0)
             verify(widget.tooltipText.indexOf("Critical temperature") >= 0)
+            verify(widget.tooltipText.indexOf("requesting 100% emergency target (unconfirmed)") >= 0)
+            verify(widget.tooltipText.indexOf("fans at 100% emergency speed") < 0)
             verify(widget.tooltipText.indexOf("latest fan write could not be confirmed") >= 0)
 
             fixture.push(fixture.lastPeer(), "fancontrolactivity", {

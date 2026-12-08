@@ -54,7 +54,7 @@ FocusScope {
                     .arg(Math.round(backend.activity.avgGPUTemp))
                     .arg(Math.round(backend.activity.target))
                 if (Math.max(backend.activity.avgCPUTemp, backend.activity.avgGPUTemp) >= 95)
-                    text += "\n" + qsTr("Critical temperature: fans at 100% emergency speed.")
+                    text += "\n" + qsTr("Critical temperature: requesting 100% emergency target (unconfirmed).")
             }
             text += "\n" + qsTr("The latest fan write could not be confirmed; physical rotation is not measured.")
         } else if (backend.status === "restart") {

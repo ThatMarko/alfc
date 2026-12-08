@@ -84,9 +84,7 @@ export function FanCurveGraph({
       : "";
 
   const liveTemp =
-    currentTemp !== null && Number.isFinite(currentTemp)
-      ? clamp(currentTemp, 0, MAX_TEMP)
-      : null;
+    currentTemp !== null && Number.isFinite(currentTemp) ? currentTemp : null;
   const liveSpeed =
     liveTemp !== null && points.length > 0
       ? targetSpeedAt(points, liveTemp)
