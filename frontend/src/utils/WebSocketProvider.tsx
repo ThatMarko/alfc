@@ -58,7 +58,7 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
   >(null);
   const [connectEnabled, setConnectEnabled] = useState(true);
   const activityTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const staleSinceRef = useRef<number | null>(null);
+  const activityAnchorRef = useRef<number | null>(null);
   const initialStateTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
@@ -83,12 +83,13 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
 
   const startActivityTimeout = useCallback(() => {
     clearActivityTimeout();
-    staleSinceRef.current = null;
+    const startedAt = Date.now();
+    activityAnchorRef.current = startedAt;
     setActivityStaleSeconds(null);
     activityTimeoutRef.current = setTimeout(() => {
       activityTimeoutRef.current = null;
-      staleSinceRef.current = Date.now() - 10000;
-      setActivityStaleSeconds(10);
+      const elapsed = Math.max(10, Math.floor((Date.now() - startedAt) / 1000));
+      setActivityStaleSeconds(elapsed);
       setIsActivityStale(true);
     }, 10000);
   }, [clearActivityTimeout]);
@@ -97,7 +98,7 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
     activeSocketRef.current = null;
     connectedRef.current = false;
     activityExpectedRef.current = false;
-    staleSinceRef.current = null;
+    activityAnchorRef.current = null;
     setIsConnected(false);
     setActivity(null);
     setIsActivityStale(false);
@@ -242,9 +243,12 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!isActivityStale) return undefined;
     const interval = setInterval(() => {
-      if (staleSinceRef.current === null) return;
+      if (activityAnchorRef.current === null) return;
       setActivityStaleSeconds(
-        Math.max(10, Math.floor((Date.now() - staleSinceRef.current) / 1000)),
+        Math.max(
+          10,
+          Math.floor((Date.now() - activityAnchorRef.current) / 1000),
+        ),
       );
     }, 1000);
     return () => clearInterval(interval);

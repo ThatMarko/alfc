@@ -606,7 +606,16 @@ test("stale telemetry is marked until fresh data arrives and restart guidance pe
   ).toBeVisible();
   await expect(
     page.getByLabel("Fan control status", { exact: true }),
-  ).toContainText("Telemetry is stale");
+  ).toContainText("Stale (10s)");
+  await page.clock.fastForward(2000);
+  await expect(
+    page.getByText(
+      "Telemetry is stale. The backend has not sent readings for 12 seconds.",
+    ),
+  ).toBeVisible();
+  await expect(
+    page.getByLabel("Fan control status", { exact: true }),
+  ).toContainText("Stale (12s)");
   server.send({
     kind: "fancontrolactivity",
     data: { ...activity, avgCPUTemp: 53 },
