@@ -24,8 +24,9 @@ requests stay unconfirmed and are not replayed.
 The web and Plasma clients validate incoming snapshots and telemetry before using them,
 correlate their commands with `requestId`, ignore malformed response metadata,
 stop pending commands on connection
-loss, and mark activity older than ten seconds stale. They resubscribe after
-reconnecting and do not replay uncertain writes. Sharing one machine or listening
+loss, align on a 60-second client request timeout, and mark activity older than
+ten seconds stale. They resubscribe after reconnecting and do not replay
+uncertain writes. Sharing one machine or listening
 on a different loopback address does not create separate backend state.
 
 The optional [Omarchy module](../OMARCHY.md) reuses the QML protocol guards.

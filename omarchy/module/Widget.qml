@@ -35,6 +35,11 @@ FocusScope {
     }
     readonly property string tooltipText: {
         let text = qsTr("ALFC: %1").arg(statusText)
+        if (backend.state != null) {
+            text += "\n" + (backend.state.doFixedSpeed
+                ? qsTr("Mode: Fixed %1%").arg(Math.round(backend.state.fixedPercentage))
+                : qsTr("Mode: Automatic"))
+        }
         if (backend.status === "online") {
             text += "\n" + qsTr("CPU %1 °C · GPU %2 °C")
                 .arg(Math.round(backend.activity.avgCPUTemp)).arg(Math.round(backend.activity.avgGPUTemp))
@@ -42,6 +47,16 @@ FocusScope {
                     && Math.max(backend.activity.avgCPUTemp, backend.activity.avgGPUTemp) >= 95)
                 text += "\n" + qsTr("Critical temperature: fans at 100% emergency speed.")
             text += "\n" + qsTr("Last acknowledged fan command; physical rotation is not measured.")
+        } else if (backend.status === "unconfirmed") {
+            if (backend.activity != null) {
+                text += "\n" + qsTr("CPU %1 °C · GPU %2 °C · target %3%")
+                    .arg(Math.round(backend.activity.avgCPUTemp))
+                    .arg(Math.round(backend.activity.avgGPUTemp))
+                    .arg(Math.round(backend.activity.target))
+                if (Math.max(backend.activity.avgCPUTemp, backend.activity.avgGPUTemp) >= 95)
+                    text += "\n" + qsTr("Critical temperature: requesting 100% emergency target (unconfirmed).")
+            }
+            text += "\n" + qsTr("The latest fan write could not be confirmed; physical rotation is not measured.")
         } else if (backend.status === "restart") {
             text += "\n" + qsTr("Restart the ALFC service to retry the failed native channel.")
         } else if (backend.status === "sensors") {

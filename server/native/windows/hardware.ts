@@ -160,7 +160,7 @@ export async function wmiInit() {
 }
 
 export async function tuneInit() {
-  await cpuoc.request({ kind: "tuneInit" });
+  await cpuoc.request({ kind: "tuneInit" }, 20_000);
 }
 
 export async function getCall(

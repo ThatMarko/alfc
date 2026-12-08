@@ -53,7 +53,12 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
   const [isConnected, setIsConnected] = useState(false);
   const [activity, setActivity] = useState<FanControlActivity | null>(null);
   const [isActivityStale, setIsActivityStale] = useState(false);
+  const [activityStaleSeconds, setActivityStaleSeconds] = useState<
+    number | null
+  >(null);
+  const [connectEnabled, setConnectEnabled] = useState(true);
   const activityTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const activityAnchorRef = useRef<number | null>(null);
   const initialStateTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
@@ -78,8 +83,13 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
 
   const startActivityTimeout = useCallback(() => {
     clearActivityTimeout();
+    const startedAt = Date.now();
+    activityAnchorRef.current = startedAt;
+    setActivityStaleSeconds(null);
     activityTimeoutRef.current = setTimeout(() => {
       activityTimeoutRef.current = null;
+      const elapsed = Math.max(10, Math.floor((Date.now() - startedAt) / 1000));
+      setActivityStaleSeconds(elapsed);
       setIsActivityStale(true);
     }, 10000);
   }, [clearActivityTimeout]);
@@ -88,9 +98,11 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
     activeSocketRef.current = null;
     connectedRef.current = false;
     activityExpectedRef.current = false;
+    activityAnchorRef.current = null;
     setIsConnected(false);
     setActivity(null);
     setIsActivityStale(false);
+    setActivityStaleSeconds(null);
     clearInitialStateTimeout();
     clearActivityTimeout();
     requests.disconnect();
@@ -205,24 +217,61 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
         activeSocketRef.current.readyState !== WebSocket.OPEN),
     [],
   );
-  useReactWebSocket(resolveWebSocketUrl(), {
-    // Bun handles protocol-level PING/PONG. Avoid application heartbeat timers
-    // that can disconnect a healthy socket when a browser suspends its tab.
-    // Event callbacks own parsing and state updates; avoid an extra parsed
-    // lastMessage snapshot and render for every acknowledgement.
-    disableJson: true,
-    filter: ignoreMessageRender,
-    // Native WebSockets emit close after error. Retrying both schedules two
-    // reconnect timers in react-use-websocket 4.13; close owns reconnection.
-    retryOnError: false,
-    reconnectAttempts: Number.MAX_SAFE_INTEGER,
-    reconnectInterval,
-    shouldReconnect,
-    onOpen,
-    onClose: onDisconnect,
-    onError: onDisconnect,
-    onMessage,
-  });
+  useReactWebSocket(
+    resolveWebSocketUrl(),
+    {
+      // Bun handles protocol-level PING/PONG. Avoid application heartbeat timers
+      // that can disconnect a healthy socket when a browser suspends its tab.
+      // Event callbacks own parsing and state updates; avoid an extra parsed
+      // lastMessage snapshot and render for every acknowledgement.
+      disableJson: true,
+      filter: ignoreMessageRender,
+      // Native WebSockets emit close after error. Retrying both schedules two
+      // reconnect timers in react-use-websocket 4.13; close owns reconnection.
+      retryOnError: false,
+      reconnectAttempts: Number.MAX_SAFE_INTEGER,
+      reconnectInterval,
+      shouldReconnect,
+      onOpen,
+      onClose: onDisconnect,
+      onError: onDisconnect,
+      onMessage,
+    },
+    connectEnabled,
+  );
+
+  useEffect(() => {
+    if (!isActivityStale) return undefined;
+    const interval = setInterval(() => {
+      if (activityAnchorRef.current === null) return;
+      setActivityStaleSeconds(
+        Math.max(
+          10,
+          Math.floor((Date.now() - activityAnchorRef.current) / 1000),
+        ),
+      );
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [isActivityStale]);
+
+  useEffect(() => {
+    if (connectEnabled) return undefined;
+    const timer = setTimeout(() => setConnectEnabled(true), 0);
+    return () => clearTimeout(timer);
+  }, [connectEnabled]);
+
+  const reconnect = useCallback(() => {
+    const socket = activeSocketRef.current;
+    resetConnection();
+    if (
+      socket &&
+      (socket.readyState === WebSocket.OPEN ||
+        socket.readyState === WebSocket.CONNECTING)
+    ) {
+      socket.close(1000, "Manual reconnect");
+    }
+    setConnectEnabled(false);
+  }, [resetConnection]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -268,17 +317,21 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
       state,
       activity,
       isActivityStale,
+      activityStaleSeconds,
       connectionError,
       isConnected,
       sendRequest,
+      reconnect,
     }),
     [
       state,
       activity,
       isActivityStale,
+      activityStaleSeconds,
       connectionError,
       isConnected,
       sendRequest,
+      reconnect,
     ],
   );
 

@@ -130,7 +130,7 @@ describe("Windows hardware worker bridge", () => {
     const wmiWorker = FakeWorker.instances[1]!;
     wmiWorker.respond({ id: 1, ok: true, result: 42 });
     await expect(get).resolves.toBe(42);
-    await vi.advanceTimersByTimeAsync(5000);
+    await vi.advanceTimersByTimeAsync(20_000);
     await rejection;
     expect(failed.mock.calls[0]?.[0]).toBe("cpuoc");
     expect(cpuWorker.terminate).not.toHaveBeenCalled();
@@ -204,5 +204,14 @@ describe("Windows hardware worker bridge", () => {
       expect.objectContaining({ restartRequired: true }),
     );
     expect(worker.terminate).toHaveBeenCalledOnce();
+  });
+
+  it("allows tuneInit up to 20 seconds before timing out like wmiInit", async () => {
+    const hardware = await import("./hardware");
+    const pending = hardware.tuneInit();
+    const worker = FakeWorker.instances[0]!;
+    await vi.advanceTimersByTimeAsync(19_999);
+    worker.respond({ id: 1, ok: true });
+    await expect(pending).resolves.toBeUndefined();
   });
 });
