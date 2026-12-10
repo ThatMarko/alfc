@@ -496,7 +496,10 @@ Item {
             verify(hidden.length > hiddenBeforeHide)
 
             // Re-showing, hovering, and clicking hides the tooltip before launching.
+            // Move to a distinct non-null coordinate outside the widget first so
+            // Qt 6.12 does not deduplicate a move to the previous hover point.
             widget.visible = true
+            mouseMove(fixture, 5, 5)
             mouseMove(widget, widget.width / 2, widget.height / 2)
             tryCompare(widget, "tooltipHovered", true)
             const eventsBeforeClick = events.length

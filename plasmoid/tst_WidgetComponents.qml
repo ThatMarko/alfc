@@ -12,14 +12,19 @@ Item {
     property var compact: null
     property var mainPeer: null
 
-    WebSocketServer {
-        id: mainWsServer
-        host: "127.0.0.1"
-        port: 0
-        listen: false
-        accept: true
-        onClientConnected: function (webSocket) {
-            fixture.mainPeer = webSocket
+    Component {
+        id: mainWsServerComponent
+        // Construct with listen: true so QQmlWebSocketServer binds its
+        // ephemeral port inside componentComplete() before m_componentCompleted
+        // flips to true (avoiding Qt's setPort() re-entrancy closing the server).
+        WebSocketServer {
+            host: "127.0.0.1"
+            port: 0
+            listen: true
+            accept: true
+            onClientConnected: function (webSocket) {
+                fixture.mainPeer = webSocket
+            }
         }
     }
 
@@ -108,7 +113,6 @@ Item {
             fixture.full = null
             fixture.compact = null
             fixture.mainPeer = null
-            mainWsServer.listen = false
             if (fixture.shell !== null) {
                 fixture.shell.api.reset()
                 fixture.shell.api.configuration.serverUrl = ""
@@ -597,8 +601,11 @@ Item {
         }
 
         function test_mainStatusAttentionNarrowing() {
-            mainWsServer.listen = true
-            const endpoint = String(mainWsServer.url).replace(/\/$/, "") + "/ws"
+            const wsServer = createTemporaryObject(mainWsServerComponent, fixture)
+            verify(wsServer !== null)
+            verify(wsServer.listen)
+            verify(wsServer.port > 0)
+            const endpoint = String(wsServer.url).replace(/\/$/, "") + "/ws"
             fixture.shell.api.configuration.serverUrl = endpoint
             const mainItem = component("main", {})
 
@@ -655,7 +662,7 @@ Item {
             compare(fixture.shell.api.status, 2)
 
             fixture.mainPeer.active = false
-            mainWsServer.listen = false
+            wsServer.listen = false
             tryCompare(mainItem.backend, "isConnected", false, 3000)
             compare(fixture.shell.api.status, 1)
         }
