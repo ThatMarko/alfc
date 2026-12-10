@@ -5,6 +5,7 @@ type Props = {
   disabled?: boolean;
   label: string;
   name: string;
+  describedBy?: string;
   onChange: React.ChangeEventHandler<HTMLInputElement>;
   value: ToggleState;
 };
@@ -13,15 +14,17 @@ export function Toggle({
   disabled = false,
   label,
   name,
+  describedBy,
   onChange,
   value,
 }: Props) {
   return (
     <label className="toggle">
       <input
-        className="sr-only"
+        className="toggle-input"
         disabled={disabled || value === ToggleState.Unknown}
         aria-label={label}
+        aria-describedby={describedBy}
         type="checkbox"
         id={name}
         name={name}

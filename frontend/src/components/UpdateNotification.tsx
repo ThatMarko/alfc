@@ -1,33 +1,40 @@
-import styled from "@emotion/styled";
-import { theme } from "../utils/consts";
+import { useState } from "react";
 import { useVersionCheck } from "../utils/useVersionCheck";
 
-const StyledLink = styled.a`
-  display: inline-block;
-  margin-top: 16px;
-  padding: 8px 16px;
-  background-color: ${theme.primary};
-  color: #202027;
-  text-decoration: none;
-  border-radius: 4px;
-  font-size: 14px;
-  max-width: calc(100vw - 32px);
-
-  &:hover {
-    opacity: 0.9;
-  }
-`;
-
 export function UpdateNotification() {
-  const newVersionAvailable = useVersionCheck();
+  const { newVersionAvailable, availableVersion, installedVersion } =
+    useVersionCheck();
+  const [dismissed, setDismissed] = useState(false);
 
-  return newVersionAvailable ? (
-    <StyledLink
-      href="https://github.com/ThatMarko/alfc/releases/latest"
-      target="_blank"
-      rel="noopener noreferrer"
-    >
-      New version available!
-    </StyledLink>
-  ) : null;
+  if (!newVersionAvailable || dismissed) return null;
+
+  return (
+    <aside className="update-banner" aria-label="Update available">
+      <div className="update-banner-text">
+        <strong>
+          {availableVersion
+            ? `ALFC ${availableVersion} is available`
+            : "A new ALFC version is available"}
+        </strong>
+        <span>Installed: v{installedVersion}</span>
+      </div>
+      <div className="update-banner-actions">
+        <a
+          className="update-banner-link"
+          href="https://github.com/ThatMarko/alfc/releases/latest"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          View release
+        </a>
+        <button
+          type="button"
+          className="secondary-button"
+          onClick={() => setDismissed(true)}
+        >
+          Dismiss
+        </button>
+      </div>
+    </aside>
+  );
 }

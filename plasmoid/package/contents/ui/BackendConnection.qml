@@ -98,6 +98,10 @@ Item {
         keepaliveTimer.stop()
         freshnessTimer.stop()
         socket.active = false
+        if (root.url.length === 0) {
+            root.quickReconnect = false
+            return
+        }
         root.quickReconnect = true
         reconnectTimer.start()
     }
@@ -111,6 +115,9 @@ Item {
         freshnessTimer.stop()
         socket.active = false
         root.quickReconnect = false
+        if (root.url.length === 0) {
+            return
+        }
         reconnectTimer.start()
     }
 
@@ -318,7 +325,7 @@ Item {
         id: socket
 
         url: root.url
-        active: true
+        active: root.url.length > 0
 
         onStatusChanged: {
             if (socket.status === WebSocket.Connecting) {
@@ -348,7 +355,9 @@ Item {
                 root.clearCachedData()
                 keepaliveTimer.stop()
                 freshnessTimer.stop()
-                reconnectTimer.start()
+                if (root.url.length > 0) {
+                    reconnectTimer.start()
+                }
             } else if (socket.status === WebSocket.Error) {
                 console.error("BackendConnection: Error: " + socket.errorString)
                 root.lastError = socket.errorString
@@ -357,7 +366,9 @@ Item {
                 root.clearCachedData()
                 keepaliveTimer.stop()
                 freshnessTimer.stop()
-                reconnectTimer.start()
+                if (root.url.length > 0) {
+                    reconnectTimer.start()
+                }
             }
         }
 
@@ -373,6 +384,9 @@ Item {
         repeat: false
 
         onTriggered: {
+            if (root.url.length === 0) {
+                return
+            }
             console.info("BackendConnection: Connecting...")
             root.quickReconnect = false
             root.reconnectDelay = Math.min(root.reconnectDelay * 2, 30000)

@@ -98,6 +98,7 @@ describe("effective process privileges", () => {
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     if (originalPlatform) {
       Object.defineProperty(process, "platform", originalPlatform);
     }
@@ -109,8 +110,13 @@ describe("effective process privileges", () => {
   });
 
   it("checks enabled Administrators membership in the current Windows token", async () => {
+    const expectedDll = path.win32.join(
+      process.env.SystemRoot || "C:\\Windows",
+      "System32",
+      "Advapi32.dll",
+    );
     await expect(isElevated()).resolves.toBe(true);
-    expect(mocks.dlopen).toHaveBeenCalledWith("Advapi32.dll", {
+    expect(mocks.dlopen).toHaveBeenCalledWith(expectedDll, {
       CreateWellKnownSid: { args: [5, 12, 12, 12], returns: 5 },
       CheckTokenMembership: { args: [12, 12, 12], returns: 5 },
     });
@@ -125,6 +131,22 @@ describe("effective process privileges", () => {
       new Int32Array([1]),
     );
     expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("resolves Advapi32.dll from SystemRoot and falls back to C:\\Windows\\System32", async () => {
+    vi.stubEnv("SystemRoot", "D:\\CustomWindows");
+    await expect(isElevated()).resolves.toBe(true);
+    expect(mocks.dlopen).toHaveBeenLastCalledWith(
+      "D:\\CustomWindows\\System32\\Advapi32.dll",
+      expect.any(Object),
+    );
+
+    vi.stubEnv("SystemRoot", "");
+    await expect(isElevated()).resolves.toBe(true);
+    expect(mocks.dlopen).toHaveBeenLastCalledWith(
+      "C:\\Windows\\System32\\Advapi32.dll",
+      expect.any(Object),
+    );
   });
 
   it("rejects nonmembers and filtered UAC tokens", async () => {

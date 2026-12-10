@@ -70,6 +70,8 @@ install_files() {
   # Frontend — remove old copy first to avoid nested dirs on upgrade
   rm -rf "${INSTALL_DIR}/frontend"
   cp -r "${SCRIPT_DIR}/frontend" "${INSTALL_DIR}/frontend"
+  find "${INSTALL_DIR}/frontend" -type d -exec chmod 755 {} +
+  find "${INSTALL_DIR}/frontend" -type f -exec chmod 644 {} +
 
   # Config — preserve user's existing config on upgrade
   if [[ "${preserve_config}" == "true" ]]; then

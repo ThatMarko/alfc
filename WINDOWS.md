@@ -76,10 +76,15 @@ Open http://localhost:5522 after the server reports startup finished.
 ```
 
 Wait for `[Server] Start finished - UI available @ http://localhost:5522`,
-then open that address. Press **Ctrl+C** to stop; ALFC attempts to hand fan
-control back to the BIOS before exiting. Do not run `run.bat` while the service is running:
-only one copy can own port 5522, and the second one exits without touching the
-hardware.
+then open that address. Press **Ctrl+C** (or **Ctrl+Break**) to stop; ALFC
+handles `SIGINT`, `SIGTERM`, `SIGHUP`, and `SIGBREAK` on Windows and attempts
+to hand fan control back to the BIOS before exiting. Avoid closing the elevated
+console window with the window close button (`X`) or logging off while `run.bat`
+is running: Windows grants console close/logoff handlers only a short shutdown
+window (roughly 5 seconds) before terminating the process, which can cut off a
+slow firmware BIOS handoff before it finishes. Do not run `run.bat` while the
+service is running: only one copy can own port 5522, and the second one exits
+without touching the hardware.
 
 ## Install the service
 
@@ -116,9 +121,15 @@ Restart-Service alfc
 Get-Service alfc
 ```
 
-When the service stops, WinSW sends Ctrl+C and waits up to 15 seconds. ALFC
-uses at most 12 of them to finish pending work and hand fan control back to
-the BIOS.
+When the service stops, WinSW sends Ctrl+C (ALFC also listens for `SIGBREAK`,
+`SIGTERM`, and `SIGHUP` on Windows) and waits up to 15 seconds. ALFC uses at
+most 12 of them to finish pending work and hand fan control back to the BIOS.
+During a full Windows shutdown or reboot, however, the Service Control Manager
+enforces the system-wide `WaitToKillServiceTimeout` (5 seconds by default on
+Windows), which is shorter than WinSW's 15-second stop timeout; if firmware
+calls are slow during OS shutdown, Windows may terminate the service before the
+12-second BIOS handoff budget finishes. Stop the service manually first if you
+want to confirm BIOS handoff before shutting down or rebooting.
 
 ## Configuration changes
 

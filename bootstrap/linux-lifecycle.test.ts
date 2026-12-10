@@ -173,6 +173,9 @@ fi
     it("removes all owned startup registrations and supports a repeated uninstall", async () => {
       const first = await run("uninstall.sh");
       expect(first.stdout).toContain("ALFC uninstalled.");
+      expect(first.stdout).toContain("./plasmoid/uninstall.sh");
+      expect(first.stdout).toContain("./omarchy/uninstall.sh");
+      expect(first.stdout).not.toContain("kpackagetool6");
       for (const runlevel of runlevels)
         await expect(readlink(registration(runlevel))).rejects.toMatchObject({
           code: "ENOENT",

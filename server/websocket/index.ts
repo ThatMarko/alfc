@@ -65,7 +65,13 @@ function retireSocket(ws: ServerWebSocket<unknown>) {
   // Remove before terminate: a close callback may run synchronously, or the
   // platform may deliver it later. Neither case should retain the slow peer.
   forgetSocket(ws);
-  if (ws.readyState === WebSocket.OPEN) ws.terminate();
+  if (ws.readyState === WebSocket.OPEN) {
+    try {
+      ws.terminate();
+    } catch {
+      /* Socket is already closing or unusable. */
+    }
+  }
 }
 
 function enforceBackpressure(ws: ServerWebSocket<unknown>): boolean {
@@ -97,7 +103,14 @@ function scheduleBackpressureCheck() {
 
 function sendText(ws: ServerWebSocket<unknown>, message: string) {
   if (!enforceBackpressure(ws)) return;
-  const status = ws.send(message);
+  let status: number;
+  try {
+    status = ws.send(message);
+  } catch (error) {
+    console.warn("[WebSocket] Failed to send message:", error);
+    retireSocket(ws);
+    return;
+  }
   // -1 already enqueued this reply: retrying would duplicate it. A dropped
   // reply on an open transport instead needs a reconnect and fresh snapshot.
   if (status === 0) {
@@ -110,7 +123,7 @@ function sendText(ws: ServerWebSocket<unknown>, message: string) {
 
 function publish(topic: string, message: string) {
   checkBackpressure();
-  for (const server of servers) server.publish(topic, message);
+  for (const server of servers) server.publish(topic, message, false);
   checkBackpressure();
   scheduleBackpressureCheck();
 }
@@ -545,7 +558,7 @@ async function handleMessage(
             "MANAGED_FAN_CONTROL: Use the fan mode, percentage, and curve commands",
           );
         }
-        if (payload.methodName === "SetAIBoostStatus") {
+        if (call.methodName === "SetAIBoostStatus") {
           if (state.isGpuBoostAvailable === false) {
             return rejectUnsupportedFeature(
               ws,
@@ -553,11 +566,7 @@ async function handleMessage(
               "GPU boost is not available on this system",
             );
           }
-          if (
-            !isArgsRecord(payload.data) ||
-            typeof payload.data.Data !== "number" ||
-            ![0, 1].includes(payload.data.Data)
-          ) {
+          if (call.args.Data !== 0 && call.args.Data !== 1) {
             return rejectInvalidPayload(
               ws,
               payload,
@@ -566,17 +575,9 @@ async function handleMessage(
           }
         }
 
-        if (!isArgsRecord(payload.data)) {
-          return rejectInvalidPayload(
-            ws,
-            payload,
-            "set requires an argument map of finite numbers",
-          );
-        }
-
         await setCall(call.methodId, call.methodName, call.args);
-        if (payload.methodName === "SetAIBoostStatus") {
-          state.gpuBoost = payload.data.Data === 1;
+        if (call.methodName === "SetAIBoostStatus") {
+          state.gpuBoost = call.args.Data === 1;
           return persistAndPublishState(ws, payload);
         }
         return sendSuccess(ws, payload);
@@ -606,6 +607,7 @@ export const websocketHandlers = {
   maxPayloadLength: 64 * 1024,
   backpressureLimit: MAX_BACKPRESSURE_BYTES,
   closeOnBackpressureLimit: true,
+  perMessageDeflate: false,
 
   open(ws: ServerWebSocket<unknown>) {
     console.log("[WebSocket] Client connected");
@@ -699,7 +701,26 @@ export const websocketHandlers = {
     messageQueue = result.catch((error: unknown) => {
       console.warn("[WebSocket] Failed to handle message:", error);
     });
-    return result;
+    return messageQueue;
+  },
+
+  error(error: Error, ws: ServerWebSocket<unknown>) {
+    console.error("[WebSocket] Socket error:", error);
+    forgetSocket(ws);
+    if (ws.readyState === WebSocket.CLOSED) return;
+    try {
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.close(1011, "Internal server error");
+      } else {
+        ws.terminate();
+      }
+    } catch {
+      try {
+        ws.terminate();
+      } catch {
+        /* Socket is already unusable. */
+      }
+    }
   },
 
   close(ws: ServerWebSocket<unknown>, code: number, reason: string) {

@@ -20,9 +20,22 @@ type PersistedState = Omit<
   | "restartRequired"
 >;
 
-const CONFIG_FILE = isCompiledBinary
-  ? path.join(path.dirname(process.execPath), "alfc.config.json")
-  : path.join(import.meta.dirname, "../../alfc.config.json");
+export function resolveConfigPath(
+  configuredPath: string | undefined = process.env.ALFC_CONFIG_PATH,
+): string {
+  const configured = configuredPath?.trim();
+  if (configured && configured.length > 0) {
+    if (configured.includes("\0")) {
+      throw new Error("ALFC_CONFIG_PATH must not contain null bytes");
+    }
+    return path.resolve(configured);
+  }
+  return isCompiledBinary
+    ? path.join(path.dirname(process.execPath), "alfc.config.json")
+    : path.join(import.meta.dirname, "../../alfc.config.json");
+}
+
+const CONFIG_FILE = resolveConfigPath();
 
 const TMP_CONFIG_FILE = `${CONFIG_FILE}.tmp`;
 
@@ -151,6 +164,8 @@ export const state: State = {
 
 let persistQueue: Promise<void> = Promise.resolve();
 
+const WIN32_RENAME_RETRY_DELAYS_MS = [25, 50, 100] as const;
+
 function isMissingFile(error: unknown): boolean {
   return (
     error !== null &&
@@ -158,6 +173,33 @@ function isMissingFile(error: unknown): boolean {
     "code" in error &&
     error.code === "ENOENT"
   );
+}
+
+function isBusyError(error: unknown): boolean {
+  return (
+    error !== null &&
+    typeof error === "object" &&
+    "code" in error &&
+    error.code === "EBUSY"
+  );
+}
+
+async function renameWithWindowsRetry(from: string, to: string) {
+  let attempt = 0;
+  for (;;) {
+    try {
+      await rename(from, to);
+      return;
+    } catch (error) {
+      const delay =
+        process.platform === "win32" && isBusyError(error)
+          ? WIN32_RENAME_RETRY_DELAYS_MS[attempt]
+          : undefined;
+      if (delay === undefined) throw error;
+      attempt++;
+      await new Promise<void>((resolve) => setTimeout(resolve, delay));
+    }
+  }
 }
 
 export function persistState() {
@@ -211,7 +253,7 @@ export function persistState() {
     } finally {
       await file.close();
     }
-    await rename(TMP_CONFIG_FILE, CONFIG_FILE);
+    await renameWithWindowsRetry(TMP_CONFIG_FILE, CONFIG_FILE);
   };
 
   const result = persistQueue.then(writeSnapshot);

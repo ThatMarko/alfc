@@ -1,5 +1,11 @@
 #!/bin/sh
 
+# Offline chroots and recovery images have no running systemd PID 1; no ALFC
+# service can be stopped there, so exit cleanly instead of aborting pacman.
+if [ ! -d /run/systemd/system ]; then
+  exit 0
+fi
+
 # A package transaction must not stop another installation with the same name,
 # or replace files while ALFC is still handing fan control back to the BIOS.
 if ! identity=$(systemctl show alfc.service --property=LoadState,FragmentPath,ExecStart); then

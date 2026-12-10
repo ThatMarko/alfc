@@ -211,6 +211,38 @@ describe("real configuration persistence", () => {
         expect(stdout).toContain(
           "PASS Windows readonly config failure and subsequent save recovery",
         );
+
+      // Also verify ALFC_CONFIG_PATH persists into an explicit external file.
+      const customConfig = path.join(directory, "etc", "alfc.config.json");
+      await mkdir(path.dirname(customConfig), { recursive: true });
+      const customEntrypoint = path.join(directory, "custom-config.ts");
+      await writeFile(
+        customEntrypoint,
+        `
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+const { state, persistState } = await import('./server/state/index.ts');
+state.fixedPercentage = 88;
+await persistState();
+const saved = JSON.parse(await readFile(${JSON.stringify(customConfig)}, 'utf8'));
+assert.equal(saved.fixedPercentage, 88);
+console.log('PASS ALFC_CONFIG_PATH override');
+`,
+      );
+      const { stdout: customStdout } = await execute(
+        "bun",
+        [customEntrypoint],
+        {
+          env: {
+            ...process.env,
+            NODE_ENV: "production",
+            ALFC_CONFIG_PATH: customConfig,
+          },
+          timeout: 10_000,
+          windowsHide: true,
+        },
+      );
+      expect(customStdout).toContain("PASS ALFC_CONFIG_PATH override");
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

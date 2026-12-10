@@ -1,100 +1,82 @@
 import type { FanTableItems } from "../containers/FanTable";
+import { useBackendActivity } from "../utils/useWebSocket";
+import {
+  buildEmergencyStepCoords,
+  buildStepCoords,
+  coordsToPolyline,
+  EMERGENCY_TEMP,
+  PAD_LEFT,
+  PAD_RIGHT,
+  PAD_TOP,
+  parseCurveDraft,
+  PLOT_HEIGHT,
+  tableToCurvePoints,
+  targetSpeedAt,
+  VIEW_HEIGHT,
+  VIEW_WIDTH,
+  xForTemp,
+  yForSpeed,
+} from "./fanCurveGraphHelpers";
 
-const VIEW_WIDTH = 280;
-const VIEW_HEIGHT = 128;
-const PAD_LEFT = 32;
-const PAD_RIGHT = 12;
-const PAD_TOP = 10;
-const PAD_BOTTOM = 24;
-const PLOT_WIDTH = VIEW_WIDTH - PAD_LEFT - PAD_RIGHT;
-const PLOT_HEIGHT = VIEW_HEIGHT - PAD_TOP - PAD_BOTTOM;
-const MAX_TEMP = 110;
-const EMERGENCY_TEMP = 95;
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
-}
-
-function xForTemp(temp: number): number {
-  return PAD_LEFT + (clamp(temp, 0, MAX_TEMP) / MAX_TEMP) * PLOT_WIDTH;
-}
-
-function yForSpeed(speed: number): number {
-  return PAD_TOP + (1 - clamp(speed, 0, 100) / 100) * PLOT_HEIGHT;
-}
-
-type CurvePoint = { id: string; temp: number; speed: number };
-
-function parsePoints(items: FanTableItems): CurvePoint[] {
-  const points: CurvePoint[] = [];
-  for (const [rawTemp, rawSpeed, id] of items) {
-    if (rawTemp.trim() === "" || rawSpeed.trim() === "") continue;
-    const temp = Number(rawTemp);
-    const speed = Number(rawSpeed);
-    if (!Number.isFinite(temp) || !Number.isFinite(speed)) continue;
-    points.push({
-      id,
-      temp: clamp(temp, 0, MAX_TEMP),
-      speed: clamp(speed, 0, 100),
-    });
-  }
-  return points.sort((a, b) => a.temp - b.temp);
-}
-
-function targetSpeedAt(points: CurvePoint[], temp: number): number {
-  const first = points[0];
-  if (!first) return 0;
-  let speed = first.speed;
-  for (const point of points) {
-    if (temp >= point.temp) speed = point.speed;
-    else break;
-  }
-  return temp >= EMERGENCY_TEMP ? 100 : speed;
-}
+export type FanCurveGraphProps = {
+  label: string;
+  items: FanTableItems;
+  currentTemp: number | null;
+  savedTable?: readonly (readonly [number, number])[];
+  hasUnsavedChanges?: boolean;
+  isFixedMode?: boolean;
+  draftError?: string | null;
+};
 
 export function FanCurveGraph({
   label,
   items,
   currentTemp,
-}: {
-  label: string;
-  items: FanTableItems;
-  currentTemp: number | null;
-}) {
-  const points = parsePoints(items);
-  const stepCoords: [number, number][] = [];
-  const firstPoint = points[0];
-  if (firstPoint) {
-    stepCoords.push([xForTemp(0), yForSpeed(firstPoint.speed)]);
-    let previousSpeed = firstPoint.speed;
-    for (const point of points) {
-      stepCoords.push([xForTemp(point.temp), yForSpeed(previousSpeed)]);
-      stepCoords.push([xForTemp(point.temp), yForSpeed(point.speed)]);
-      previousSpeed = point.speed;
-    }
-    stepCoords.push([xForTemp(MAX_TEMP), yForSpeed(previousSpeed)]);
-  }
+  savedTable,
+  hasUnsavedChanges = false,
+  isFixedMode = false,
+  draftError = null,
+}: FanCurveGraphProps) {
+  const draft = parseCurveDraft(items);
+  const canPlotDraft =
+    draft.points.length > 0 && draft.isOrdered && !draft.hasInvalid;
+  const savedPoints = savedTable ? tableToCurvePoints(savedTable) : [];
 
-  const linePoints = stepCoords
-    .map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`)
-    .join(" ");
+  const stepCoords = canPlotDraft ? buildStepCoords(draft.points) : [];
+  const linePoints = coordsToPolyline(stepCoords);
+  const emergencyPoints = canPlotDraft
+    ? coordsToPolyline(buildEmergencyStepCoords(draft.points))
+    : "";
   const areaPoints =
     stepCoords.length > 0
-      ? `${xForTemp(0).toFixed(1)},${yForSpeed(0).toFixed(1)} ${linePoints} ${xForTemp(MAX_TEMP).toFixed(1)},${yForSpeed(0).toFixed(1)}`
+      ? `${xForTemp(0).toFixed(1)},${yForSpeed(0).toFixed(1)} ${linePoints} ${xForTemp(EMERGENCY_TEMP).toFixed(1)},${yForSpeed(0).toFixed(1)}`
+      : "";
+
+  const ghostPoints =
+    hasUnsavedChanges && savedPoints.length > 0
+      ? coordsToPolyline(buildStepCoords(savedPoints))
       : "";
 
   const liveTemp =
     currentTemp !== null && Number.isFinite(currentTemp) ? currentTemp : null;
+  const markerCurve = canPlotDraft ? draft.points : savedPoints;
   const liveSpeed =
-    liveTemp !== null && points.length > 0
-      ? targetSpeedAt(points, liveTemp)
+    liveTemp !== null && markerCurve.length > 0
+      ? targetSpeedAt(markerCurve, liveTemp)
       : null;
 
-  const lastPoint = points[points.length - 1];
+  const firstPoint = canPlotDraft ? draft.points[0] : undefined;
+  const lastPoint = canPlotDraft
+    ? draft.points[draft.points.length - 1]
+    : undefined;
   const summary =
     firstPoint && lastPoint
-      ? `${label} fan curve preview: ${points.length} points from ${firstPoint.temp}°C (${firstPoint.speed}%) to ${lastPoint.temp}°C (${lastPoint.speed}%)${liveTemp !== null ? `, current temperature ${Math.round(liveTemp)}°C` : ""}`
-      : `${label} fan curve preview: no valid points`;
+      ? `${label} fan curve preview: ${draft.points.length} points from ${firstPoint.temp}°C (${firstPoint.speed}%) to ${lastPoint.temp}°C (${lastPoint.speed}%)${liveTemp !== null ? `, current temperature ${Math.round(liveTemp)}°C` : ""}${isFixedMode ? ", curve inactive in fixed mode" : ""}`
+      : `${label} fan curve preview: invalid or incomplete draft`;
+
+  const warningMessage = !canPlotDraft
+    ? "Draft points are incomplete or out of order — fix highlighted rows to preview."
+    : draftError;
 
   return (
     <div className="curve-graph">
@@ -156,19 +138,29 @@ export function FanCurveGraph({
           y2={PAD_TOP + PLOT_HEIGHT}
           className="curve-emergency-line"
         />
+        {ghostPoints && (
+          <polyline points={ghostPoints} className="curve-ghost-line" />
+        )}
         {areaPoints && <polygon points={areaPoints} className="curve-fill" />}
         {linePoints && <polyline points={linePoints} className="curve-line" />}
-        {points.map((point) => (
-          <circle
-            key={point.id}
-            cx={xForTemp(point.temp)}
-            cy={yForSpeed(point.speed)}
-            r={2.8}
-            className="curve-point"
-          />
-        ))}
+        {emergencyPoints && (
+          <polyline points={emergencyPoints} className="curve-emergency-step" />
+        )}
+        {canPlotDraft &&
+          draft.points.map((point) => (
+            <circle
+              key={point.id}
+              cx={xForTemp(point.temp)}
+              cy={yForSpeed(point.speed)}
+              r={2.8}
+              className="curve-point"
+            />
+          ))}
         {liveTemp !== null && liveSpeed !== null && (
-          <g className="curve-live-marker">
+          <g
+            className="curve-live-marker"
+            data-inactive={isFixedMode || undefined}
+          >
             <line
               x1={xForTemp(liveTemp)}
               y1={PAD_TOP}
@@ -185,6 +177,56 @@ export function FanCurveGraph({
           </g>
         )}
       </svg>
+      <div className="curve-legend" aria-hidden="true">
+        <span className="curve-legend-item">
+          <span className="curve-swatch curve-swatch-active" />
+          {hasUnsavedChanges ? "Draft" : "Saved curve"}
+        </span>
+        {hasUnsavedChanges && (
+          <span className="curve-legend-item">
+            <span className="curve-swatch curve-swatch-ghost" />
+            Saved curve
+          </span>
+        )}
+        <span className="curve-legend-item">
+          <span className="curve-swatch curve-swatch-emergency" />
+          95°C emergency
+        </span>
+        <span className="curve-legend-item">
+          <span
+            className="curve-swatch curve-swatch-live"
+            data-inactive={isFixedMode || undefined}
+          />
+          {isFixedMode ? "Curve inactive (Fixed mode)" : "Live temp"}
+        </span>
+      </div>
+      {warningMessage && (
+        <p className="curve-graph-warning" role="status">
+          {warningMessage}
+        </p>
+      )}
     </div>
   );
+}
+
+export function LiveFanCurveGraph({
+  sensor,
+  disabled,
+  ...props
+}: Omit<FanCurveGraphProps, "currentTemp"> & {
+  sensor: "cpu" | "gpu";
+  disabled: boolean;
+}) {
+  const { activity, isActivityStale } = useBackendActivity();
+  const liveReadings =
+    !disabled && !isActivityStale && activity && !activity.sensorFailure
+      ? activity
+      : null;
+  const currentTemp = liveReadings
+    ? sensor === "cpu"
+      ? liveReadings.avgCPUTemp
+      : liveReadings.avgGPUTemp
+    : null;
+
+  return <FanCurveGraph {...props} currentTemp={currentTemp} />;
 }

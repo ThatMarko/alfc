@@ -57,6 +57,14 @@ describe("Host header", () => {
     "localhost:5522:5522",
     "user@localhost:5522",
     "user:pass@localhost:5522",
+    "localhost/",
+    "localhost/path",
+    "localhost:5522/path",
+    "localhost?query",
+    "localhost:5522?q=1",
+    "localhost#hash",
+    "localhost:5522#frag",
+    "localhost\\path",
   ])("rejects other hosts: %s", (host) => {
     expect(isAllowedHost(host)).toBe(false);
   });
@@ -78,6 +86,35 @@ describe("HTTP handler", () => {
       undefined as unknown as Bun.Server<undefined>,
     );
     expect(response?.status).toBe(403);
+  });
+
+  it("parses request.url only once across HTTP and WebSocket dispatch", async () => {
+    const RealURL = globalThis.URL;
+    let urlConstructions = 0;
+    const CountingURL = new Proxy(RealURL, {
+      construct(target, args, newTarget) {
+        urlConstructions++;
+        return Reflect.construct(target, args, newTarget);
+      },
+    });
+    vi.stubGlobal("URL", CountingURL);
+    try {
+      const handler = createHttpHandler({
+        frontendDir: path.resolve("frontend", "dist"),
+        isDev: true,
+        isShuttingDown: () => false,
+      });
+      const request = new Request("http://localhost:5522/index.html");
+      urlConstructions = 0;
+      const response = await handler(
+        request,
+        undefined as unknown as Bun.Server<undefined>,
+      );
+      expect(response?.status).toBe(200);
+      expect(urlConstructions).toBe(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

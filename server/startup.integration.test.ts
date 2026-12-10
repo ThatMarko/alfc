@@ -21,11 +21,16 @@ const stopFile = path.join(directory, 'stop');
 const result = await Bun.build({
   entrypoints: [${JSON.stringify(path.join(repositoryRoot, "server/index.ts"))}],
   target: 'bun', outdir: path.join(directory, 'bundle'),
-  banner: \`const fixtureServe = Bun.serve;
+  banner: \`import { renameSync as __fixtureRenameSync, writeFileSync as __fixtureWriteFileSync } from 'node:fs';
+    const fixtureServe = Bun.serve;
     Bun.serve = options => {
       const server = fixtureServe({ ...options, port: options.hostname === '127.0.0.1'
         ? Number(Bun.env.ALFC_FIXTURE_PORT) : options.port });
-      if (options.hostname === '127.0.0.1') void Bun.write(Bun.env.ALFC_FIXTURE_PORT_FILE, String(server.port));
+      if (options.hostname === '127.0.0.1') {
+        const portFile = Bun.env.ALFC_FIXTURE_PORT_FILE;
+        __fixtureWriteFileSync(portFile + '.tmp', String(server.port));
+        __fixtureRenameSync(portFile + '.tmp', portFile);
+      }
       return server;
     };\`,
   plugins: [{ name: 'startup-hardware-fixtures', setup(build) {
@@ -86,8 +91,13 @@ try {
     console.log('PASS occupied control port rejects startup without initializing or restoring hardware');
   } else {
     await until(() => Bun.file(startedFile).exists());
-    await until(() => Bun.file(portFile).exists());
-    const url = 'http://127.0.0.1:' + await Bun.file(portFile).text();
+    let port = '';
+    await until(async () => {
+      if (!await Bun.file(portFile).exists()) return false;
+      port = (await Bun.file(portFile).text()).trim();
+      return /^\\d+$/.test(port);
+    });
+    const url = 'http://127.0.0.1:' + port;
     for (const pathname of ['/', '/ws', '/ws/']) {
       const response = await fetch(url + pathname, { headers: {
         Connection: 'Upgrade', Upgrade: 'websocket', 'Sec-WebSocket-Version': '13',

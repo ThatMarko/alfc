@@ -18,6 +18,9 @@ PlasmaExtras.Representation {
     required property string webUiUrl
     required property bool isPlanar
     required property int warningTemp
+    property var plasmoidItem: null
+    property bool inTray: false
+    property string configurationError: ""
 
     readonly property bool connected: backend != null && backend.isConnected
     readonly property bool connecting: backend != null && backend.isConnecting
@@ -327,6 +330,8 @@ PlasmaExtras.Representation {
 
     header: WidgetHeading {
         webUiUrl: fullRoot.webUiUrl
+        plasmoidItem: fullRoot.plasmoidItem
+        showPinButton: !fullRoot.isPlanar && !fullRoot.inTray
     }
 
     Timer {
@@ -417,23 +422,34 @@ PlasmaExtras.Representation {
 
     Component.onCompleted: syncDraftsFromState()
 
-    PlasmaComponents.ScrollView {
-        id: scrollView
+    contentItem: Item {
+        PlasmaComponents.ScrollView {
+            id: scrollView
 
-        visible: fullRoot.connected
-            && fullRoot.hasState
-            && fullRoot.protocolCompatible
-        anchors.fill: parent
-        clip: true
-        QQC2.ScrollBar.horizontal.policy: QQC2.ScrollBar.AlwaysOff
+            visible: fullRoot.configurationError.length === 0
+                && fullRoot.connected
+                && fullRoot.hasState
+                && fullRoot.protocolCompatible
+            anchors.fill: parent
+            clip: true
+            contentWidth: availableWidth
+            QQC2.ScrollBar.horizontal.policy: QQC2.ScrollBar.AlwaysOff
 
-        GridLayout {
-            id: contentGrid
+            Item {
+                width: scrollView.availableWidth
+                implicitWidth: scrollView.availableWidth
+                implicitHeight: contentGrid.implicitHeight + Kirigami.Units.largeSpacing * 2
 
-            width: scrollView.availableWidth
-            columns: fullRoot.isWide ? 2 : 1
-            columnSpacing: Kirigami.Units.largeSpacing
-            rowSpacing: Kirigami.Units.largeSpacing
+                GridLayout {
+                    id: contentGrid
+
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: Kirigami.Units.largeSpacing
+                    columns: fullRoot.isWide ? 2 : 1
+                    columnSpacing: Kirigami.Units.largeSpacing
+                    rowSpacing: Kirigami.Units.largeSpacing
 
             Item {
                 Layout.column: 0
@@ -733,6 +749,16 @@ PlasmaExtras.Representation {
                             fullRoot.draftFixedPercentage = String(Math.round(value))
                         }
                     }
+
+                    PlasmaComponents.Label {
+                        objectName: "fixedSpeedHint"
+                        visible: !fullRoot.fixedDraftValid
+                        text: i18n("Enter a whole percentage from 0 to 100%.")
+                        color: Kirigami.Theme.negativeTextColor
+                        font: Kirigami.Theme.smallFont
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
+                    }
                 }
             }
 
@@ -753,10 +779,12 @@ PlasmaExtras.Representation {
 
                 FanTableEditor {
                     backend: fullRoot.backend
+                    scrollPointsIndependently: fullRoot.isWide
                     Layout.fillWidth: true
                     Layout.fillHeight: fullRoot.isWide
-                    Layout.minimumHeight: Kirigami.Units.gridUnit
-                        * (fullRoot.isPlanar ? 16 : 12)
+                    Layout.minimumHeight: fullRoot.isWide
+                        ? Kirigami.Units.gridUnit * (fullRoot.isPlanar ? 16 : 12)
+                        : -1
                 }
             }
 
@@ -921,44 +949,56 @@ PlasmaExtras.Representation {
                     Layout.fillWidth: true
                 }
             }
+                }
+            }
         }
-    }
 
-    PlasmaExtras.PlaceholderMessage {
-        visible: !scrollView.visible
-        anchors.centerIn: parent
-        width: parent.width - Kirigami.Units.gridUnit * 2
-        iconName: !fullRoot.connected
-            ? "network-disconnect-symbolic"
-            : (!fullRoot.protocolCompatible ? "dialog-error-symbolic" : !fullRoot.hasState
-                ? "view-refresh-symbolic"
-                : "dialog-error-symbolic")
-        text: TextFormatting.literalText(fullRoot.backend != null && fullRoot.backend.lastError.length > 0
-            ? (fullRoot.connected
-                ? fullRoot.backend.lastError
-                : i18n("Disconnected: %1", fullRoot.backend.lastError))
-            : (!fullRoot.connected
-                ? (fullRoot.connecting
-                    ? i18n("Connecting to the ALFC backend")
-                    : i18n("Waiting for the ALFC backend"))
-                : (!fullRoot.hasState
-                    ? i18n("Connected to the ALFC backend, waiting for the initial state snapshot")
-                    : i18n("Unsupported backend protocol %1. This widget requires ALFC 1.1 or a newer 1.x version.",
-                        fullRoot.protocolVersion))))
-        helpfulAction: Kirigami.Action {
-            icon.name: !fullRoot.connected || (fullRoot.protocolCompatible && !fullRoot.hasState)
-                ? "view-refresh"
-                : "configure"
-            text: !fullRoot.connected || (fullRoot.protocolCompatible && !fullRoot.hasState)
-                ? i18nc("@action:button", "Reconnect")
-                : i18n("Configure Widget")
-            onTriggered: {
-                if (!fullRoot.connected || (fullRoot.protocolCompatible && !fullRoot.hasState)) {
-                    fullRoot.backend?.reconnect()
-                } else {
-                    const action = Plasmoid.internalAction("configure")
-                    if (action) {
-                        action.trigger()
+        PlasmaExtras.PlaceholderMessage {
+            objectName: "statusPlaceholder"
+            visible: !scrollView.visible
+            anchors.centerIn: parent
+            width: parent.width - Kirigami.Units.gridUnit * 2
+            iconName: fullRoot.configurationError.length > 0
+                ? "dialog-error-symbolic"
+                : (!fullRoot.connected
+                    ? "network-disconnect-symbolic"
+                    : (!fullRoot.protocolCompatible ? "dialog-error-symbolic" : !fullRoot.hasState
+                        ? "view-refresh-symbolic"
+                        : "dialog-error-symbolic"))
+            text: TextFormatting.literalText(fullRoot.configurationError.length > 0
+                ? fullRoot.configurationError
+                : (fullRoot.backend != null && fullRoot.backend.lastError.length > 0
+                    ? (fullRoot.connected
+                        ? fullRoot.backend.lastError
+                        : i18n("Disconnected: %1", fullRoot.backend.lastError))
+                    : (!fullRoot.connected
+                        ? (fullRoot.connecting
+                            ? i18n("Connecting to the ALFC backend")
+                            : i18n("Waiting for the ALFC backend"))
+                        : (!fullRoot.hasState
+                            ? i18n("Connected to the ALFC backend, waiting for the initial state snapshot")
+                            : i18n("Unsupported backend protocol %1. This widget requires ALFC 1.1 or a newer 1.x version.",
+                                fullRoot.protocolVersion)))))
+            helpfulAction: Kirigami.Action {
+                icon.name: fullRoot.configurationError.length > 0
+                    ? "configure"
+                    : (!fullRoot.connected || (fullRoot.protocolCompatible && !fullRoot.hasState)
+                        ? "view-refresh"
+                        : "configure")
+                text: fullRoot.configurationError.length > 0
+                    ? i18n("Configure Widget")
+                    : (!fullRoot.connected || (fullRoot.protocolCompatible && !fullRoot.hasState)
+                        ? i18nc("@action:button", "Reconnect")
+                        : i18n("Configure Widget"))
+                onTriggered: {
+                    if (fullRoot.configurationError.length === 0
+                            && (!fullRoot.connected || (fullRoot.protocolCompatible && !fullRoot.hasState))) {
+                        fullRoot.backend?.reconnect()
+                    } else {
+                        const action = Plasmoid.internalAction("configure")
+                        if (action) {
+                            action.trigger()
+                        }
                     }
                 }
             }

@@ -1,11 +1,10 @@
 import { MessageToServerKind } from "../../../common/types";
 import { Toggle } from "../components/Toggle";
-import { setMethods } from "../data/mof";
 import { ToggleState } from "../utils/enums";
-import { useBackendCommand, useWebSocket } from "../utils/useWebSocket";
+import { useBackendCommand, useBackendState } from "../utils/useWebSocket";
 
 export function Toggles() {
-  const { isConnected, state } = useWebSocket();
+  const { isConnected, state } = useBackendState();
   const { isPending, runCommand } = useBackendCommand();
   if (!state) return null;
 
@@ -20,30 +19,30 @@ export function Toggles() {
         </>
       ) : (
         <>
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 12,
-            }}
-          >
+          <div className="toggle-header">
             <h2>GPU Boost</h2>
             <Toggle
               label="GPU Boost"
               name="gpuBoost"
+              describedBy="gpu-boost-status"
               disabled={!isConnected || isPending}
               value={state.gpuBoost ? ToggleState.On : ToggleState.Off}
               onChange={() => {
                 void runCommand({
-                  ...setMethods["SetAIBoostStatus"],
                   kind: MessageToServerKind.Set,
+                  methodName: "SetAIBoostStatus",
                   data: { Data: state.gpuBoost ? 0 : 1 },
                 });
               }}
             />
           </div>
-          <p className="section-description" style={{ marginTop: 8 }}>
+          <p
+            id="gpu-boost-status"
+            className="section-description"
+            role="status"
+            aria-live="polite"
+            style={{ marginTop: 8 }}
+          >
             {isPending
               ? "Confirming change…"
               : state.gpuBoost

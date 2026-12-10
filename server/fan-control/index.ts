@@ -247,7 +247,17 @@ export async function restoreAutoFanControl() {
   // then attempt the BIOS handoff regardless; the shutdown path bounds
   // the restore itself, and the init-failure caller fails startup if the
   // handoff is not confirmed.
-  await Promise.race([fanWriteQueue, Bun.sleep(2_000)]);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, 2_000);
+  });
+  try {
+    await Promise.race([fanWriteQueue, timeout]);
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+  }
   const results = await Promise.allSettled([
     setCall("0x6a", "SetFixedFanStatus", { Data: 0 }),
     setCall("0x71", "SetAutoFanStatus", { Data: 1 }),
@@ -473,6 +483,14 @@ export async function fanControl() {
 
       reinitInFlight = true;
       void initFanControl(runId)
+        .then(() => {
+          if (!isFanControlShuttingDown && runId === fanControlRunId) {
+            // Firmware may have silently reverted to BIOS control before
+            // reinitialization; clear the cached duty so the next cycle
+            // re-applies the active target.
+            appliedFanPercentage = null;
+          }
+        })
         .catch((error: unknown) => {
           console.warn(
             "[FanControl] Failed to reinitialize fan control:",
@@ -559,7 +577,7 @@ export async function fanControl() {
     let cycleSensorFailure = false;
     let cycleTarget = state.doFixedSpeed
       ? state.fixedPercentage
-      : highestFanTarget();
+      : Math.max(highestFanTarget(), MIN_EMERGENCY_FAN_PERCENT);
     try {
       // Collect average temperature throughout CYCLE_DURATION.
       // In fixed mode we intentionally use a single sample per cycle to keep
@@ -655,11 +673,12 @@ export async function fanControl() {
         }
 
         // A failed read means the thermal state is unknown — fail hot with
-        // the highest shared target instead of diluting the failure into
-        // the cycle average. Write once: like the fixed-mode and
-        // critical-temperature branches, a repeated write of the same
-        // target every cycle would spam firmware while sensors are down.
-        const target = highestFanTarget();
+        // the highest shared target (floored at MIN_EMERGENCY_FAN_PERCENT)
+        // instead of diluting the failure into the cycle average. Write once:
+        // like the fixed-mode and critical-temperature branches, a repeated
+        // write of the same target every cycle would spam firmware while
+        // sensors are down.
+        const target = Math.max(highestFanTarget(), MIN_EMERGENCY_FAN_PERCENT);
         cycleTarget = target;
         if (appliedFanPercentage !== target) {
           if (await writeRecoveryFanPercentage(target, cycleWriteVersion)) {

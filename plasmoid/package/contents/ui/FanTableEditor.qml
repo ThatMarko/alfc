@@ -12,6 +12,7 @@ ColumnLayout {
     id: root
 
     required property var backend
+    property bool scrollPointsIndependently: true
 
     readonly property bool canEdit: root.backend != null && root.backend.ready
         && root.backend.latestState.isFanControlAvailable !== false
@@ -462,16 +463,33 @@ ColumnLayout {
                 target: Kirigami.Theme
                 function onHighlightColorChanged() { curveCanvas.requestPaint() }
                 function onTextColorChanged() { curveCanvas.requestPaint() }
+                function onSmallFontChanged() { curveCanvas.requestPaint() }
+            }
+
+            FontMetrics {
+                id: axisFontMetrics
+                font: Kirigami.Theme.smallFont
             }
 
             onPaint: {
                 const ctx = getContext("2d")
                 ctx.clearRect(0, 0, width, height)
 
-                const paddingLeft = 32
-                const paddingRight = 14
-                const paddingTop = 12
-                const paddingBottom = 20
+                const fontSize = Math.max(8, Math.round(
+                    Kirigami.Theme.smallFont.pixelSize > 0
+                        ? Kirigami.Theme.smallFont.pixelSize
+                        : axisFontMetrics.ascent + axisFontMetrics.descent
+                ))
+                const rawFamily = String(Kirigami.Theme.smallFont.family || "sans-serif")
+                    .replace(/["\\]/g, "")
+                const paddingLeft = Math.ceil(axisFontMetrics.advanceWidth("100%"))
+                    + Kirigami.Units.smallSpacing * 2
+                const paddingRight = Math.ceil(axisFontMetrics.advanceWidth("110\u00B0") / 2)
+                    + Kirigami.Units.smallSpacing
+                const paddingTop = Math.ceil(axisFontMetrics.height / 2)
+                    + Kirigami.Units.smallSpacing
+                const paddingBottom = Math.ceil(axisFontMetrics.height)
+                    + Kirigami.Units.smallSpacing * 2
 
                 const plotWidth = Math.max(10, width - paddingLeft - paddingRight)
                 const plotHeight = Math.max(10, height - paddingTop - paddingBottom)
@@ -494,7 +512,7 @@ ColumnLayout {
                 ctx.strokeStyle = Qt.alpha(Kirigami.Theme.textColor, 0.06)
                 ctx.lineWidth = 1
                 ctx.fillStyle = Qt.alpha(Kirigami.Theme.disabledTextColor, 0.85)
-                ctx.font = "10px sans-serif"
+                ctx.font = fontSize + "px \"" + rawFamily + "\", sans-serif"
                 ctx.textAlign = "right"
                 ctx.textBaseline = "middle"
 
@@ -642,12 +660,23 @@ ColumnLayout {
 
         visible: root.loaded
         Layout.fillWidth: true
-        Layout.fillHeight: true
-        Layout.minimumHeight: Kirigami.Units.gridUnit * 10
-        clip: true
+        Layout.fillHeight: root.scrollPointsIndependently
+        Layout.minimumHeight: root.scrollPointsIndependently
+            ? Kirigami.Units.gridUnit * 10
+            : pointsColumn.implicitHeight
+        Layout.preferredHeight: root.scrollPointsIndependently
+            ? -1
+            : pointsColumn.implicitHeight
+        clip: root.scrollPointsIndependently
+        wheelEnabled: root.scrollPointsIndependently
         QQC2.ScrollBar.horizontal.policy: QQC2.ScrollBar.AlwaysOff
+        QQC2.ScrollBar.vertical.policy: root.scrollPointsIndependently
+            ? QQC2.ScrollBar.AsNeeded
+            : QQC2.ScrollBar.AlwaysOff
 
         ColumnLayout {
+            id: pointsColumn
+
             width: fanTableScroll.availableWidth
             spacing: Kirigami.Units.smallSpacing
 

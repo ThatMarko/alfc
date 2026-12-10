@@ -21,6 +21,7 @@ qml6-module-qtquick-shapes
 qml6-module-qtquick-templates
 qml6-module-qtquick-window
 qml6-module-qtwebsockets
+qml6-module-org-kde-kcmutils
 qml6-module-org-kde-kirigami
 qml6-module-org-kde-ksvg
 plasma-desktoptheme

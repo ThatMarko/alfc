@@ -38,19 +38,29 @@ for (const frontendDir of [root, linkedRoot]) {
     },
   });
   try {
+    const assertSecurityHeaders = (response, { html }) => {
+      assert.equal(response.headers.get('x-frame-options'), 'DENY');
+      assert.equal(response.headers.get('content-security-policy'), "frame-ancestors 'none'");
+      assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
+      assert.equal(response.headers.get('referrer-policy'), 'no-referrer');
+      assert.equal(response.headers.get('cache-control'), html ? 'no-cache' : null);
+    };
     const index = await fetch(server.url);
     assert.equal(index.status, 200);
     assert.equal(await index.text(), '<h1>ALFC fixture</h1>');
     assert.match(index.headers.get('content-type'), /^text\\/html/);
+    assertSecurityHeaders(index, { html: true });
     for (const prefix of ['/assets/', '/inside/']) {
       const url = new URL(prefix + 'fan%20%CE%B1.svg', server.url);
       const get = await fetch(url);
       assert.equal(get.status, 200);
       assert.equal(await get.text(), '<svg>fixture</svg>');
       assert.match(get.headers.get('content-type'), /^image\\/svg\\+xml/);
+      assertSecurityHeaders(get, { html: false });
       const head = await fetch(url, { method: 'HEAD' });
       assert.equal(head.status, 200);
       assert.equal(await head.text(), '');
+      assertSecurityHeaders(head, { html: false });
     }
     // A sibling sharing the root's prefix must still remain outside it.
     for (const method of ['GET', 'HEAD']) {

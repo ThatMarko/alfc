@@ -81,7 +81,7 @@ test("an opened connection without initial settings expires and recovers automat
   expect(server.requests).toEqual([]);
 
   server.send({ kind: "state", data: state });
-  const mode = page.getByRole("button", { name: "Switch to fixed mode" });
+  const mode = page.getByRole("button", { name: "Fixed speed", exact: true });
   await expect(mode).toBeEnabled();
   // A validated snapshot cancels the deadline for this socket.
   await page.clock.fastForward(20000);
@@ -100,7 +100,7 @@ test("a silent reconnect preserves confirmed settings and drafts without replayi
   const fixed = page.getByLabel("Fixed fan speed percentage");
   await expect(fixed).toBeEnabled();
   await fixed.fill("63");
-  const mode = page.getByRole("button", { name: "Switch to fixed mode" });
+  const mode = page.getByRole("button", { name: "Fixed speed", exact: true });
   await mode.click();
   await expect.poll(() => server.requests.length).toBe(1);
   await server.connections[0]?.close({ code: 1012, reason: "Service restart" });
@@ -142,5 +142,25 @@ test("a silent reconnect preserves confirmed settings and drafts without replayi
   await expect(fixed).toHaveValue("63");
   expect(server.requests).toHaveLength(1);
   expect(server.subscriptions).toEqual(server.connections);
+  expect(server.errors).toEqual([]);
+});
+
+test("manual reconnect clears Invalid response immediately before the next socket validates", async ({
+  page,
+}) => {
+  const server = await backend(page, true);
+  server.send({ kind: "state", data: { protocolVersion: "2.0" } });
+  await expect(
+    page.getByText("Invalid response", { exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Reconnect now" }).click();
+  await expect(page.getByText("Invalid response", { exact: true })).toHaveCount(
+    0,
+  );
+  await expect(page.getByText("Reconnecting", { exact: true })).toBeVisible();
+  await page.clock.fastForward(50);
+  await expect.poll(() => server.connections.length).toBe(2);
+  server.send({ kind: "state", data: state });
+  await expect(page.getByText("Connected", { exact: true })).toBeVisible();
   expect(server.errors).toEqual([]);
 });

@@ -41,23 +41,25 @@ describe("toast utility wrappers", () => {
     });
   });
 
-  it("calls toast.error with expected options", () => {
+  it("calls toast.error with expected options and deterministic toastId", () => {
     errorToast("Failed");
 
     expect(mockError).toHaveBeenCalledTimes(1);
     expect(mockSuccess).not.toHaveBeenCalled();
     expect(mockError).toHaveBeenCalledWith("Failed", {
+      toastId: "error:Failed",
       theme: "colored",
       position: "bottom-right",
       autoClose: false,
     });
   });
 
-  it("calls toast.error with auto-close for validation errors", () => {
+  it("calls toast.error with auto-close and deterministic toastId for validation errors", () => {
     validationToast("Invalid value");
 
     expect(mockError).toHaveBeenCalledTimes(1);
     expect(mockError).toHaveBeenCalledWith("Invalid value", {
+      toastId: "validation:Invalid value",
       theme: "colored",
       position: "bottom-right",
       autoClose: 5000,

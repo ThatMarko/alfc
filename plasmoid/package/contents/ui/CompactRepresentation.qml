@@ -38,11 +38,32 @@ Item {
     readonly property int panelIconSize: Math.round(
         Kirigami.Units.iconSizes.smallMedium)
     readonly property int compactPanelExtent: panelIconSize + Kirigami.Units.smallSpacing * 2
-    readonly property int horizontalPanelPreferredWidth: Kirigami.Units.gridUnit * 12
+    readonly property int horizontalPanelDetailsWidth: Kirigami.Units.gridUnit * 9
+    readonly property int horizontalPanelMaxWidth: Kirigami.Units.gridUnit * 16
+    readonly property bool horizontalSingleLineExpected: !iconOnly
+        && !verticalPanel
+        && height > 0
+        && height < primaryMetrics.boundingRect.height
+            + secondaryMetrics.boundingRect.height
+            + Kirigami.Units.smallSpacing * 2
+    readonly property int computedHorizontalTextWidth: Math.ceil(
+        horizontalSingleLineExpected
+            ? (Math.max(primaryMetrics.advanceWidth, primaryMetrics.boundingRect.width)
+                + Kirigami.Units.smallSpacing
+                + Math.max(secondaryMetrics.advanceWidth, secondaryMetrics.boundingRect.width))
+            : Math.max(
+                primaryMetrics.advanceWidth,
+                primaryMetrics.boundingRect.width,
+                secondaryMetrics.advanceWidth,
+                secondaryMetrics.boundingRect.width))
+    readonly property int horizontalPanelPreferredWidth: Math.max(
+        horizontalPanelDetailsWidth,
+        Math.min(
+            horizontalPanelMaxWidth,
+            panelIconSize + Kirigami.Units.smallSpacing * 3 + computedHorizontalTextWidth))
     readonly property int horizontalPanelPreferredHeight: compactPanelExtent
     readonly property int verticalPanelPreferredWidth: compactPanelExtent
     readonly property int verticalPanelPreferredHeight: Kirigami.Units.gridUnit * 6
-    readonly property int horizontalPanelDetailsWidth: Kirigami.Units.gridUnit * 9
     readonly property int verticalPanelDetailsHeight: Kirigami.Units.gridUnit * 6
     readonly property var safeState: hasState ? backend.latestState : ({
         doFixedSpeed: false,
@@ -159,6 +180,29 @@ Item {
         return i18n("Auto")
     }
 
+    TextMetrics {
+        id: primaryMetrics
+
+        font: {
+            const base = Kirigami.Theme.defaultFont
+            return base.pixelSize > 0
+                ? Qt.font({ family: base.family, pixelSize: base.pixelSize, bold: true })
+                : Qt.font({
+                    family: base.family,
+                    pointSize: base.pointSize > 0 ? base.pointSize : 10,
+                    bold: true
+                })
+        }
+        text: compactRoot.primaryText
+    }
+
+    TextMetrics {
+        id: secondaryMetrics
+
+        font: Kirigami.Theme.smallFont
+        text: compactRoot.secondaryText
+    }
+
     clip: true
     activeFocusOnTab: true
 
@@ -184,33 +228,41 @@ Item {
 
     Layout.fillHeight: !verticalPanel
     Layout.fillWidth: verticalPanel
-    Layout.minimumWidth: verticalPanel ? -1 : compactPanelExtent
-    Layout.minimumHeight: verticalPanel ? compactPanelExtent : -1
+    Layout.minimumWidth: verticalPanel
+        ? -1
+        : (iconOnly ? Kirigami.Units.iconSizes.small : compactPanelExtent)
+    Layout.minimumHeight: verticalPanel
+        ? (iconOnly ? Kirigami.Units.iconSizes.small : compactPanelExtent)
+        : -1
     Layout.preferredWidth: iconOnly
-        ? compactPanelExtent
+        ? Math.max(compactPanelExtent, height)
         : (verticalPanel
             ? verticalPanelPreferredWidth
             : horizontalPanelPreferredWidth)
     Layout.preferredHeight: iconOnly
-        ? compactPanelExtent
+        ? Math.max(compactPanelExtent, width)
         : (verticalPanel
             ? verticalPanelPreferredHeight
             : horizontalPanelPreferredHeight)
-    Layout.maximumWidth: verticalPanel
+    Layout.maximumWidth: iconOnly
         ? Infinity
-        : (iconOnly ? compactPanelExtent : horizontalPanelPreferredWidth)
-    Layout.maximumHeight: verticalPanel
-        ? (iconOnly ? compactPanelExtent : verticalPanelPreferredHeight)
-        : Infinity
+        : (verticalPanel ? Infinity : horizontalPanelMaxWidth)
+    Layout.maximumHeight: iconOnly
+        ? Infinity
+        : (verticalPanel ? verticalPanelPreferredHeight : Infinity)
 
     function handlePointerActivation(button) {
         if (button === Qt.MiddleButton) {
-            Plasmoid.secondaryActivated()
+            if (typeof Plasmoid.secondaryActivated === "function") {
+                Plasmoid.secondaryActivated()
+            } else {
+                compactRoot.plasmoidItem.toggleFanMode()
+            }
             return
         }
 
         if (button === Qt.LeftButton) {
-            Plasmoid.activated()
+            compactRoot.plasmoidItem.expanded = !activationArea.wasExpanded
         }
     }
 
@@ -241,14 +293,30 @@ Item {
                     : iconOnlyComponent))
     }
 
+    Rectangle {
+        objectName: "compactFocusIndicator"
+
+        anchors.fill: parent
+        radius: Kirigami.Units.smallSpacing
+        color: Qt.alpha(Kirigami.Theme.focusColor, 0.14)
+        border.width: 1
+        border.color: Kirigami.Theme.focusColor
+        visible: compactRoot.activeFocus
+        z: 99
+    }
+
     MouseArea {
         id: activationArea
+        objectName: "compactActivationArea"
+
+        property bool wasExpanded: false
 
         anchors.fill: parent
         z: 100
         acceptedButtons: Qt.LeftButton | Qt.MiddleButton
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
+        onPressed: wasExpanded = compactRoot.plasmoidItem.expanded
         onClicked: mouse => compactRoot.handlePointerActivation(mouse.button)
     }
 
@@ -269,6 +337,7 @@ Item {
                 interval: 250
                 onTriggered: {
                     compactRoot.plasmoidItem.expanded = true
+                    activationArea.wasExpanded = true
                 }
             }
         }
@@ -289,8 +358,8 @@ Item {
                     : (compactRoot.staleActivity || compactRoot.telemetryUnavailable
                         ? Kirigami.Theme.neutralTextColor
                         : (compactRoot.isDisconnected
-                        ? Kirigami.Theme.disabledTextColor
-                        : Kirigami.Theme.positiveTextColor)))
+                            ? Kirigami.Theme.disabledTextColor
+                            : Kirigami.Theme.positiveTextColor)))
             border.width: 1
             border.color: Qt.alpha(Kirigami.Theme.backgroundColor, 0.85)
         }
@@ -304,17 +373,23 @@ Item {
             implicitHeight: compactRoot.panelIconSize
 
             Kirigami.Icon {
+                id: compactIcon
+                objectName: "compactOnlyIcon"
+
                 anchors.centerIn: parent
-                width: compactRoot.panelIconSize
-                height: compactRoot.panelIconSize
+                width: Kirigami.Units.iconSizes.roundedIconSize(
+                    Math.min(parent.width, parent.height))
+                height: width
                 source: Plasmoid.icon
-                active: compactRoot.hasActivity || activationArea.containsMouse
+                active: compactRoot.hasActivity
+                    || activationArea.containsMouse
+                    || compactRoot.activeFocus
             }
 
             Loader {
-                anchors.right: parent.right
-                anchors.top: parent.top
-                anchors.margins: -Kirigami.Units.smallSpacing / 3
+                anchors.right: compactIcon.right
+                anchors.top: compactIcon.top
+                anchors.margins: 0
                 sourceComponent: statusBadge
             }
         }
@@ -324,6 +399,14 @@ Item {
         id: horizontalComponent
 
         Item {
+            id: horizontalContent
+            objectName: "compactHorizontalContent"
+
+            readonly property bool singleLine: height > 0
+                && height < primaryLabel.implicitHeight
+                    + secondaryLabel.implicitHeight
+                    + Kirigami.Units.smallSpacing * 2
+
             implicitWidth: row.implicitWidth + Kirigami.Units.smallSpacing * 2
             implicitHeight: row.implicitHeight + Kirigami.Units.smallSpacing * 2
             clip: true
@@ -338,6 +421,7 @@ Item {
                 Item {
                     Layout.preferredWidth: compactRoot.panelIconSize
                     Layout.preferredHeight: compactRoot.panelIconSize
+                    Layout.alignment: Qt.AlignVCenter
 
                     Kirigami.Icon {
                         anchors.centerIn: parent
@@ -346,28 +430,34 @@ Item {
                         source: Plasmoid.icon
                         active: compactRoot.hasActivity
                             || activationArea.containsMouse
+                            || compactRoot.activeFocus
                     }
 
                     Loader {
                         anchors.right: parent.right
                         anchors.top: parent.top
-                        anchors.margins: -Kirigami.Units.smallSpacing / 3
+                        anchors.margins: 0
                         sourceComponent: statusBadge
                     }
                 }
 
-                ColumnLayout {
+                GridLayout {
                     Layout.fillWidth: true
-                    spacing: 0
+                    Layout.alignment: Qt.AlignVCenter
+                    columns: horizontalContent.singleLine ? 2 : 1
+                    columnSpacing: Kirigami.Units.smallSpacing
+                    rowSpacing: 0
 
                     PlasmaComponents.Label {
+                        id: primaryLabel
                         text: compactRoot.primaryText
                         font.bold: true
-                        Layout.fillWidth: true
+                        Layout.fillWidth: !horizontalContent.singleLine
                         elide: Text.ElideRight
                     }
 
                     PlasmaComponents.Label {
+                        id: secondaryLabel
                         text: compactRoot.secondaryText
                         color: compactRoot.isCritical
                             ? Kirigami.Theme.negativeTextColor
@@ -376,6 +466,7 @@ Item {
                                 : Kirigami.Theme.disabledTextColor)
                         font: Kirigami.Theme.smallFont
                         Layout.fillWidth: true
+                        Layout.alignment: Qt.AlignVCenter
                         elide: Text.ElideRight
                     }
                 }
@@ -410,12 +501,13 @@ Item {
                         source: Plasmoid.icon
                         active: compactRoot.hasActivity
                             || activationArea.containsMouse
+                            || compactRoot.activeFocus
                     }
 
                     Loader {
                         anchors.right: parent.right
                         anchors.top: parent.top
-                        anchors.margins: -Kirigami.Units.smallSpacing / 3
+                        anchors.margins: 0
                         sourceComponent: statusBadge
                     }
                 }

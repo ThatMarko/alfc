@@ -2,7 +2,7 @@
 
 ## Installed widget
 
-The widget requires a **Linux Plasma 6 session**, Qt 6 QML modules, and a running ALFC backend with protocol **1.1 or a newer major-1 minor version**. The package metadata declares Plasma `6.0` as its minimum API. The required component tier uses Debian 13's Qt `6.8.2`, Plasma `6.3.5`, and Kirigami `6.13` together. Separate Qt-only jobs use PySide wheels. Complete shell compatibility still needs validation on the oldest supported and a current Plasma release.
+The widget requires a **Linux Plasma 6.3+ session**, Qt 6 QML modules, and a running ALFC backend with protocol **1.1 or a newer major-1 minor version**. The package metadata declares Plasma `6.3` as its minimum API. The required component tier uses Debian 13's Qt `6.8.2`, Plasma `6.3.5`, and Kirigami `6.13` together. Separate Qt-only jobs use PySide wheels. Complete shell compatibility still needs validation on the oldest supported and a current Plasma release.
 
 Required imports are:
 
@@ -10,11 +10,12 @@ Required imports are:
 | --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
 | `QtQuick`, `QtQuick.Controls`, `QtQuick.Templates`, `QtQuick.Layouts` | Qt Declarative/Quick Controls: input, validators, layout, and Canvas.                        |
 | `QtWebSockets`                                                        | Qt WebSockets QML plugin for the service connection.                                         |
+| `org.kde.kcmutils`                                                    | `SimpleKCM` root container for the Plasma 6 widget configuration page.                       |
 | `org.kde.kirigami`                                                    | Kirigami forms, icons, theme, units, actions, and inline feedback.                           |
 | `org.kde.plasma.components`, `.core`, `.extras`                       | Plasma controls, menus, headings, and representations.                                       |
 | `org.kde.plasma.plasmoid`, `.configuration`                           | Applet and configuration APIs supplied by Plasma. Some types register only inside the shell. |
 
-A complete Plasma 6 desktop normally supplies the Plasma, Kirigami, KConfig, and SVG dependencies. A minimal Qt installation does not. The graph uses QtQuick `Canvas`; Qt Charts and Qt Graphs are not needed. The installed applet needs no Python, PySide6, QtTest, Node.js, or Bun runtime. The separately running ALFC service has its own native/kernel/elevation prerequisites.
+A complete Plasma 6 desktop normally supplies the Plasma, Kirigami, KCMUtils, KConfig, and SVG dependencies. A minimal Qt installation does not. The graph uses QtQuick `Canvas`; Qt Charts and Qt Graphs are not needed. The installed applet needs no Python, PySide6, QtTest, Node.js, or Bun runtime. The separately running ALFC service has its own native/kernel/elevation prerequisites.
 
 ### Distribution packages
 
@@ -25,6 +26,7 @@ Package names vary by distribution and release. These are the relevant Qt/KDE pa
 | Plasma desktop | `plasma-desktop`  | `plasma-desktop`    | `kde-plasma-desktop`                                                                 | `plasma6-desktop`         |
 | WebSockets QML | `qt6-websockets`  | `qt6-qtwebsockets`  | `qml6-module-qtwebsockets`                                                           | `qt6-websockets-imports`  |
 | Qt Declarative | `qt6-declarative` | `qt6-qtdeclarative` | `qml6-module-qtquick`, `qml6-module-qtquick-controls`, `qml6-module-qtquick-layouts` | `qt6-declarative-imports` |
+| KCMUtils       | `kcmutils`        | `kf6-kcmutils`      | `qml6-module-org-kde-kcmutils`                                                       | `kf6-kcmutils-imports`    |
 | Kirigami       | `kirigami`        | `kf6-kirigami`      | `qml6-module-org-kde-kirigami`                                                       | `kf6-kirigami-imports`    |
 
 The repository's install/remove scripts require `kpackagetool6` and Python 3's standard library; Python verifies that source and installed metadata identify ALFC before package mutations. This is an installer dependency, separate from the running applet. On Debian 13 these packages are `kpackagetool6` and `python3`, and `plasma-sdk` supplies the development preview tools. `plasma-desktoptheme` provides the Plasma components used by the component tests. These package names and their Qt/KDE versions are available in the official [Debian package index](https://packages.debian.org/trixie/). Ubuntu 24.04's default Plasma 5 desktop does not meet this applet's requirement.

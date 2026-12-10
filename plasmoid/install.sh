@@ -19,7 +19,7 @@ fi
 
 # Check kpackagetool6 exists
 if ! command -v kpackagetool6 &>/dev/null; then
-  echo "Error: kpackagetool6 not found. Is KDE Plasma 6 installed?"
+  echo "Error: kpackagetool6 not found. Is KDE Plasma 6 installed?" >&2
   exit 1
 fi
 

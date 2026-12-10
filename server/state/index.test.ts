@@ -88,6 +88,8 @@ function mockConfigFile(content: string) {
 describe("state config loading", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.unstubAllEnvs();
+    delete process.env.ALFC_CONFIG_PATH;
     stateRuntime.isDev = true;
     stateRuntime.isCompiledBinary = false;
     renameMock.mockResolvedValue(undefined);
@@ -102,6 +104,7 @@ describe("state config loading", () => {
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     vi.restoreAllMocks();
   });
 
@@ -442,5 +445,93 @@ describe("state config loading", () => {
     expect(console.warn).toHaveBeenCalledWith(
       expect.stringContaining("Failed to load config"),
     );
+  });
+
+  it("uses ALFC_CONFIG_PATH when set, falls back when blank, and rejects null bytes", async () => {
+    stateRuntime.isDev = false;
+    mockConfigFile(JSON.stringify(VALID_CONFIG));
+
+    vi.stubEnv("ALFC_CONFIG_PATH", "  ./custom/alfc.config.json  ");
+    const expectedPath = path.resolve("./custom/alfc.config.json");
+    const { persistState } = await importState();
+    expect(readConfigMock).toHaveBeenCalledWith(expectedPath, {
+      encoding: "utf8",
+    });
+    await persistState();
+    expect(renameMock).toHaveBeenCalledWith(
+      `${expectedPath}.tmp`,
+      expectedPath,
+    );
+
+    vi.clearAllMocks();
+    vi.stubEnv("ALFC_CONFIG_PATH", "   ");
+    const { resolveConfigPath } = await importState();
+    expect(readConfigMock).toHaveBeenCalledWith(
+      path.resolve(import.meta.dirname, "../../alfc.config.json"),
+      { encoding: "utf8" },
+    );
+
+    expect(() => resolveConfigPath("/etc/alfc/bad\0path.json")).toThrow(
+      "ALFC_CONFIG_PATH must not contain null bytes",
+    );
+  });
+
+  it("retries EBUSY on Windows during config rename and fails fast on EACCES/EPERM or Linux", async () => {
+    const originalPlatform = Object.getOwnPropertyDescriptor(
+      process,
+      "platform",
+    );
+    stateRuntime.isDev = false;
+    mockConfigFile(JSON.stringify(VALID_CONFIG));
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    const makeErr = (code: string) =>
+      Object.assign(new Error(`${code}: rename failed`), { code });
+
+    try {
+      Object.defineProperty(process, "platform", { value: "win32" });
+      vi.useFakeTimers();
+      const { persistState } = await importState();
+
+      // Recovers after 3 EBUSY errors (attempts 1..3 fail, attempt 4 succeeds).
+      renameMock
+        .mockRejectedValueOnce(makeErr("EBUSY"))
+        .mockRejectedValueOnce(makeErr("EBUSY"))
+        .mockRejectedValueOnce(makeErr("EBUSY"))
+        .mockResolvedValueOnce(undefined);
+      const recover = persistState();
+      await vi.advanceTimersByTimeAsync(25 + 50 + 100);
+      await expect(recover).resolves.toBeUndefined();
+      expect(renameMock).toHaveBeenCalledTimes(4);
+
+      // Exhausts retries after 4 total attempts on persistent EBUSY.
+      renameMock.mockClear();
+      renameMock.mockRejectedValue(makeErr("EBUSY"));
+      const exhausted = persistState();
+      const exhaustedExpect = expect(exhausted).rejects.toThrow("EBUSY");
+      await vi.advanceTimersByTimeAsync(25 + 50 + 100);
+      await exhaustedExpect;
+      expect(renameMock).toHaveBeenCalledTimes(4);
+
+      // Does NOT retry EACCES or EPERM (fails immediately on read-only config).
+      for (const code of ["EACCES", "EPERM"] as const) {
+        renameMock.mockClear();
+        renameMock.mockRejectedValueOnce(makeErr(code));
+        await expect(persistState()).rejects.toThrow(code);
+        expect(renameMock).toHaveBeenCalledTimes(1);
+      }
+
+      // Does NOT retry EBUSY on non-Windows platforms.
+      Object.defineProperty(process, "platform", { value: "linux" });
+      renameMock.mockClear();
+      renameMock.mockRejectedValueOnce(makeErr("EBUSY"));
+      await expect(persistState()).rejects.toThrow("EBUSY");
+      expect(renameMock).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+      if (originalPlatform) {
+        Object.defineProperty(process, "platform", originalPlatform);
+      }
+    }
   });
 });

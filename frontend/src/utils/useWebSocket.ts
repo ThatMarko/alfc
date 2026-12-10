@@ -14,30 +14,74 @@ import type {
 } from "../../../common/types";
 
 export type Command = Omit<MessageToServer, "requestId">;
-export type BackendConnection = {
-  // The last validated snapshot can remain visible during a disconnect.
-  state: State | null;
-  activity: FanControlActivity | null;
-  isActivityStale: boolean;
-  activityStaleSeconds: number | null;
-  // True only after the current socket supplies its own validated snapshot.
-  isConnected: boolean;
-  connectionError: string | null;
+
+export type BackendActions = {
   sendRequest: (message: Command, notify?: boolean) => Promise<MessageToClient>;
   reconnect: () => void;
 };
 
-export const BackendContext = createContext<BackendConnection | null>(null);
+export type BackendState = {
+  // The last validated snapshot can remain visible during a disconnect.
+  state: State | null;
+  // True only after the current socket supplies its own validated snapshot.
+  isConnected: boolean;
+  connectionError: string | null;
+};
 
-export function useWebSocket() {
-  const connection = use(BackendContext);
-  if (!connection)
+export type BackendActivity = {
+  activity: FanControlActivity | null;
+  isActivityStale: boolean;
+  activityStaleSeconds: number | null;
+};
+
+export type BackendConnection = BackendActions & BackendState & BackendActivity;
+
+export const BackendActionsContext = createContext<BackendActions | null>(null);
+export const BackendStateContext = createContext<BackendState | null>(null);
+export const BackendActivityContext = createContext<BackendActivity | null>(
+  null,
+);
+
+export function useBackendActions(): BackendActions {
+  const actions = use(BackendActionsContext);
+  if (!actions) throw new Error("The backend connection provider is missing.");
+  return actions;
+}
+
+export function useBackendState(): BackendState {
+  const backendState = use(BackendStateContext);
+  if (!backendState)
     throw new Error("The backend connection provider is missing.");
-  return connection;
+  return backendState;
+}
+
+export function useBackendActivity(): BackendActivity {
+  const backendActivity = use(BackendActivityContext);
+  if (!backendActivity)
+    throw new Error("The backend connection provider is missing.");
+  return backendActivity;
+}
+
+export function useWebSocket(): BackendConnection {
+  const actions = useBackendActions();
+  const backendState = useBackendState();
+  const backendActivity = useBackendActivity();
+  return { ...actions, ...backendState, ...backendActivity };
+}
+
+function isDisabledElement(element: HTMLElement): boolean {
+  return (
+    (element instanceof HTMLButtonElement ||
+      element instanceof HTMLInputElement ||
+      element instanceof HTMLSelectElement ||
+      element instanceof HTMLTextAreaElement ||
+      element instanceof HTMLFieldSetElement) &&
+    element.disabled
+  );
 }
 
 export function useBackendCommand() {
-  const { sendRequest } = useWebSocket();
+  const { sendRequest } = useBackendActions();
   const [isPending, setIsPending] = useState(false);
   const pendingRef = useRef(false);
   const mountedRef = useRef(true);
@@ -66,8 +110,18 @@ export function useBackendCommand() {
     commandFocusRef.current = null;
     // Disabling a pending control can move focus to the document body. Restore
     // it after the controls re-enable, while respecting deliberate navigation.
-    if (target?.isConnected && document.activeElement === document.body)
-      target.focus({ preventScroll: true });
+    if (target?.isConnected && document.activeElement === document.body) {
+      if (isDisabledElement(target)) {
+        const form = target.closest("form");
+        const fallback =
+          form?.querySelector<HTMLElement>(
+            "input:not(:disabled), select:not(:disabled), textarea:not(:disabled), button:not(:disabled)",
+          ) ?? target.closest<HTMLElement>("form[tabindex]");
+        fallback?.focus({ preventScroll: true });
+      } else {
+        target.focus({ preventScroll: true });
+      }
+    }
     return undefined;
   }, [isPending]);
   const runCommand = useCallback(

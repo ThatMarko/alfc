@@ -11,7 +11,7 @@
     "Category": "System Information",
     "Description": "Control your Aorus laptop fans",
     "EnabledByDefault": true,
-    "FormFactors": ["desktop", "tablet", "panel"],
+    "FormFactors": ["desktop", "tablet"],
     "Icon": "computer-laptop",
     "Id": "org.kde.alfc",
     "License": "MIT",
@@ -19,7 +19,7 @@
     "Version": "2.0.0-alpha.8",
     "Website": "https://github.com/ThatMarko/alfc"
   },
-  "X-Plasma-API-Minimum-Version": "6.0",
-  "X-Plasma-NotificationArea": "true",
+  "X-Plasma-API-Minimum-Version": "6.3",
+  "X-Plasma-NotificationArea": true,
   "X-Plasma-NotificationAreaCategory": "Hardware"
 }

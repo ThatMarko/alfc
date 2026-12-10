@@ -197,6 +197,8 @@ keeps changes in memory and does not write the config file. Uncompiled source
 loads the repository-root config, including when `NODE_ENV=production` enables
 persistence. A compiled executable loads/saves the config beside that executable;
 production source mode never redirects config to the Bun installation directory.
+Setting a non-empty `ALFC_CONFIG_PATH` environment variable overrides the default
+config path (for example `/etc/alfc/alfc.config.json` in the Arch package).
 
 If a file save fails after the configuration becomes active, the active state is
 still broadcast and the caller receives `PERSISTENCE_ERROR`. The server does not
@@ -336,5 +338,5 @@ process. The native catalog and managed-command validation remain mandatory on
 both operating systems.
 
 Bun's limits and ping behavior are documented in the official
-[WebSocket API](https://bun.sh/docs/runtime/http/websockets); implementation-facing
+[WebSocket API](https://bun.com/docs/runtime/http/websockets); implementation-facing
 API details also appear in the installed `bun-types/serve.d.ts` declarations.

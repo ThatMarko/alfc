@@ -6,22 +6,36 @@ pkgdesc="Cross-platform fan control for Aorus laptops — web UI + backend servi
 arch=('x86_64')
 url="https://github.com/ThatMarko/alfc"
 license=('MIT')
-depends=('glibc' 'gcc-libs' 'icu' 'systemd')
+depends=('glibc' 'gcc-libs' 'systemd')
 optdepends=(
   'acpi_call: Fan control module for the Arch linux kernel'
   'acpi_call-lts: Fan control module for the Arch linux-lts kernel'
   'acpi_call-dkms: Fan control module sources; requires target kernel headers'
+  'python: Installer and ownership checks for the optional Plasma widget and Omarchy module'
+  'qt6-websockets: Qt 6 WebSocket runtime for the optional Plasma widget and Omarchy module'
+  'plasma-workspace: Optional KDE Plasma 6 desktop widget host'
+  'kpackage: Optional KDE Plasma 6 widget installation via kpackagetool6'
+  'quickshell: Optional Omarchy bar module runtime'
 )
-provides=('alfc')
+provides=("alfc=${pkgver}")
 conflicts=('alfc')
-backup=('usr/lib/alfc/alfc.config.json')
+# Bun --compile embeds its bundle/runtime payload in the ELF binary; stripping
+# or splitting debug symbols corrupts the compiled executable (oven-sh/bun#48405).
+options=('!strip' '!debug')
+backup=('etc/alfc/alfc.config.json')
 install=alfc.install
 source=(
   "${pkgname}-${pkgver}.tar.gz::${url}/releases/download/v${pkgver}/alfc-v${pkgver}-linux-x64.tar.gz"
   'alfc-stop-service.hook'
   'alfc-package-stop'
+  'alfc.desktop'
 )
-sha256sums=('SKIP' 'SKIP' 'SKIP')
+sha256sums=(
+  'SKIP'
+  '6e62a24ac2b714f8fb3a48728737daa9c16836ad2a84f04783af2cc1ff73bf5e'
+  'ab4e374042847784c597baa99abbd6c4d2409c6f6c3fc5316eb1ebdeea306781'
+  '6a0c3d2dfe2b8a10fbf8eff1f4d1dcd2d79d7a1f3ef2aec24ac907b22f3f1c04'
+)
 
 package() {
   local _srcdir="alfc-v${pkgver}-linux-x64"
@@ -32,16 +46,17 @@ package() {
   ln -s /usr/lib/alfc/alfc "${pkgdir}/usr/bin/alfc"
 
   # Frontend static files
-  cp -r "${_srcdir}/frontend" "${pkgdir}/usr/lib/alfc/frontend"
+  cp -a --no-preserve=ownership "${_srcdir}/frontend" "${pkgdir}/usr/lib/alfc/frontend"
   find "${pkgdir}/usr/lib/alfc/frontend" -type f -exec chmod 644 {} +
   find "${pkgdir}/usr/lib/alfc/frontend" -type d -exec chmod 755 {} +
 
-  # Default config (marked as backup so user edits are preserved)
-  install -Dm644 "${_srcdir}/alfc.config.json" "${pkgdir}/usr/lib/alfc/alfc.config.json"
+  # Default config in /etc/alfc (marked as backup so user edits are preserved
+  # while /usr/lib/alfc remains strictly read-only)
+  install -Dm644 "${_srcdir}/alfc.config.json" "${pkgdir}/etc/alfc/alfc.config.json"
 
-  # Plasmoid (optional — users install via kpackagetool6)
+  # Plasmoid (optional — users install via /usr/lib/alfc/plasmoid/install.sh)
   if [[ -d "${_srcdir}/plasmoid" ]]; then
-    cp -r "${_srcdir}/plasmoid" "${pkgdir}/usr/lib/alfc/plasmoid"
+    cp -a --no-preserve=ownership "${_srcdir}/plasmoid" "${pkgdir}/usr/lib/alfc/plasmoid"
     find "${pkgdir}/usr/lib/alfc/plasmoid" -type f -exec chmod 644 {} +
     find "${pkgdir}/usr/lib/alfc/plasmoid" -type d -exec chmod 755 {} +
     find "${pkgdir}/usr/lib/alfc/plasmoid" -type f -name '*.sh' -exec chmod 755 {} +
@@ -49,20 +64,27 @@ package() {
 
   # Omarchy helpers and Quickshell module (optional, installed per user).
   if [[ -d "${_srcdir}/omarchy" ]]; then
-    cp -r "${_srcdir}/omarchy" "${pkgdir}/usr/lib/alfc/omarchy"
+    cp -a --no-preserve=ownership "${_srcdir}/omarchy" "${pkgdir}/usr/lib/alfc/omarchy"
     find "${pkgdir}/usr/lib/alfc/omarchy" -type f -exec chmod 644 {} +
     find "${pkgdir}/usr/lib/alfc/omarchy" -type d -exec chmod 755 {} +
     find "${pkgdir}/usr/lib/alfc/omarchy" -type f -name '*.sh' -exec chmod 755 {} +
   fi
 
-  # systemd service — generated from shared template
+  # systemd service — generated from shared template with /etc/alfc config
   install -Dm644 "${_srcdir}/alfc.service" "${pkgdir}/usr/lib/systemd/system/alfc.service"
-  sed -i "s|@@INSTALL_DIR@@|/usr/lib/alfc|g" "${pkgdir}/usr/lib/systemd/system/alfc.service"
+  sed -i \
+    -e 's|@@INSTALL_DIR@@|/usr/lib/alfc|g' \
+    -e 's|^Environment=NODE_ENV=production$|Environment=NODE_ENV=production\nEnvironment=ALFC_CONFIG_PATH=/etc/alfc/alfc.config.json\nConfigurationDirectory=alfc|' \
+    -e 's|^ReadWritePaths=-/proc/acpi/call /usr/lib/alfc -/sys/devices/virtual/powercap$|ReadWritePaths=-/proc/acpi/call -/sys/devices/virtual/powercap|' \
+    "${pkgdir}/usr/lib/systemd/system/alfc.service"
+
+  # Desktop launcher entry for Arch/Omarchy/KDE app launchers
+  install -Dm644 "${srcdir}/alfc.desktop" "${pkgdir}/usr/share/applications/alfc.desktop"
 
   # A failed scriptlet does not abort an ALPM transaction. Stop before files
   # change, and let AbortOnFail retain the package when shutdown cannot finish.
-  install -Dm755 "${srcdir}/alfc-package-stop" "${pkgdir}/usr/lib/alfc/alfc-package-stop"
-  install -Dm644 "${srcdir}/alfc-stop-service.hook" "${pkgdir}/usr/share/libalpm/hooks/alfc-stop-service.hook"
+  install -Dm755 "${srcdir}/alfc-package-stop" "${pkgdir}/usr/share/libalpm/scripts/alfc-package-stop"
+  install -Dm644 "${srcdir}/alfc-stop-service.hook" "${pkgdir}/usr/share/libalpm/hooks/50-alfc-stop-service.hook"
 
   # License
   install -Dm644 "${_srcdir}/LICENSE" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"

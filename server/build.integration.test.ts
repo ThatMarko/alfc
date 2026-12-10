@@ -68,14 +68,25 @@ export function cpuocCleanup() { initialized = false; }
 `;
 
 const runner = `
+import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 const build = Bun.build;
 // Linux release builds omit the Windows worker. Include it in this fixture
 // so the host's executable can exercise the Windows worker embedding layout.
-Bun.build = options => build({
-  ...options,
-  entrypoints: [...new Set([...options.entrypoints, fileURLToPath(new URL('./native/windows/hardware.worker.ts', import.meta.url))])],
-});
+Bun.build = options => {
+  assert.deepEqual(options.compile?.execArgv, ['--disallow-code-generation-from-strings=strict']);
+  if (process.platform === 'win32') {
+    assert.equal(options.compile?.windows?.title, 'ALFC');
+    assert.equal(options.compile?.windows?.description, 'Aorus Laptop Fan Control');
+    assert.match(options.compile?.windows?.version ?? '', /^\\d+\\.\\d+\\.\\d+\\.0$/);
+    assert.equal(options.compile?.windows?.copyright, 'Copyright (c) Andreas Opferkuch and ALFC contributors');
+    assert.equal(options.compile?.windows?.hideConsole, undefined);
+  }
+  return build({
+    ...options,
+    entrypoints: [...new Set([...options.entrypoints, fileURLToPath(new URL('./native/windows/hardware.worker.ts', import.meta.url))])],
+  });
+};
 await import('./build.ts');
 `;
 
@@ -176,6 +187,7 @@ describe("Bun runtime", () => {
       ]);
       const copiedFiles = [
         "build.ts",
+        "package.json",
         "utils/consts.ts",
         "native/windows/hardware.ts",
         "native/windows/hardware.worker.ts",
@@ -192,6 +204,7 @@ describe("Bun runtime", () => {
         writeFile(path.join(directory, "runner.ts"), runner),
         writeFile(path.join(directory, "native/windows/acpi.ts"), acpiFixture),
         writeFile(path.join(directory, "native/windows/cpuoc.ts"), cpuFixture),
+        writeFile(path.join(directory, "native/windows/CPUOC.dll"), "fixture"),
         writeFile(
           path.join(directory, "working-directory/.env"),
           "ALFC_BUILD_FIXTURE_DOTENV=unexpected\n",
@@ -223,19 +236,29 @@ describe("Bun runtime", () => {
         timeout: 20_000,
         windowsHide: true,
       });
+      await writeFile(path.join(directory, "dist/CPUOC.dll"), "fixture");
       const executable = process.platform === "win32" ? "alfc.exe" : "alfc";
-      const { stdout } = await execute(
-        path.join(directory, "dist", executable),
-        [],
-        {
-          cwd: path.join(directory, "working-directory"),
-          timeout: 10_000,
-          windowsHide: true,
-        },
-      );
+      const executablePath = path.join(directory, "dist", executable);
+      const { stdout } = await execute(executablePath, [], {
+        cwd: path.join(directory, "working-directory"),
+        timeout: 10_000,
+        windowsHide: true,
+      });
       expect(stdout).toContain(
         "PASS runtime paths and independent hardware workers",
       );
+      // Ambient BUN_OPTIONS preload injection must be rejected by the
+      // compiled binary's embedded --disallow-code-generation-from-strings=strict.
+      await expect(
+        execute(executablePath, [], {
+          cwd: path.join(directory, "working-directory"),
+          env: { ...process.env, BUN_OPTIONS: "--preload=./preload.ts" },
+          timeout: 10_000,
+          windowsHide: true,
+        }),
+      ).rejects.toMatchObject({
+        stdout: expect.not.stringContaining("PASS"),
+      });
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

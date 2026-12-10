@@ -1,7 +1,13 @@
 {
   "short_name": "ALFC",
   "name": "Aorus Laptop Fan Control",
+  "description": "Control the fans and power limits of Aorus laptops.",
   "icons": [
+    {
+      "src": "favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    },
     {
       "src": "favicon.ico",
       "sizes": "64x64 32x32 24x24 16x16",
@@ -10,6 +16,6 @@
   ],
   "start_url": ".",
   "display": "standalone",
-  "theme_color": "#ACD132",
-  "background_color": "#3c3c49"
+  "theme_color": "#b4d85d",
+  "background_color": "#10161c"
 }

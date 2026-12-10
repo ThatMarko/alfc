@@ -2,50 +2,79 @@
 
 This directory prepares an **unpublished** x86_64 package for the glibc Linux
 release. A stable, published release and its verified archive digest are required
-before submitting it to the AUR. The current `SKIP` checksums are development
-placeholders and must never be shipped as a published package.
+before submitting it to the AUR. Checked-in local helper files
+(`alfc-stop-service.hook`, `alfc-package-stop`, and `alfc.desktop`) already pin
+real SHA-256 digests in `PKGBUILD`; the remaining `'SKIP'` entry for the
+unpublished release tarball is a development placeholder and must never be
+shipped as a published package.
 The [AUR RPC lookup](https://aur.archlinux.org/rpc/v5/info?arg%5B%5D=alfc-bin)
 returned no `alfc-bin` package on 2026-11-06; recheck before claiming publication.
 
 ## Package sources and service
 
-`PKGBUILD` downloads `alfc-v${pkgver}-linux-x64.tar.gz` from the matching GitHub tag.
-It installs the executable and UI into `/usr/lib/alfc`, creates `/usr/bin/alfc`,
-marks `usr/lib/alfc/alfc.config.json` as a pacman backup file, and places docs and
-license files under the usual `/usr/share` locations. Widget scripts retain their
-executable permission; the widget itself is installed in each user's account.
-The documentation directory preserves root/common/widget/AUR Markdown paths so
-relative links in the installed README remain usable.
-The optional [Omarchy integration](../OMARCHY.md) helpers and Quickshell module
-are staged under `/usr/lib/alfc/omarchy`; the packaged Plasma protocol guard
-remains available for its user-session installer. Desktop integration is opt-in
-and unprivileged. Its installer requires Python 3; the runtime requirements are
-documented separately from the backend's native-library requirements.
+`PKGBUILD` downloads `alfc-v${pkgver}-linux-x64.tar.gz` from the matching GitHub
+tag and declares `options=('!strip' '!debug')` so `makepkg` never strips or
+splits debug symbols out of the compiled Bun ELF binary (which corrupts the
+embedded payload). It declares `depends=('glibc' 'gcc-libs' 'systemd')`,
+`provides=("alfc=${pkgver}")`, and optional dependencies for `acpi_call`,
+`python`, `qt6-websockets`, `plasma-workspace`, `kpackage`, and `quickshell`.
 
-The service is generated from the archive's
-`bootstrap/scripts/linux/alfc.service` template, delivered at archive root as
-`alfc.service`. `@@INSTALL_DIR@@` becomes `/usr/lib/alfc`. `aur/alfc.service` is a
-rendered reference copy and must remain identical after that substitution.
-The service uses root for ACPI/sysfs access, loopback-only networking, a 15-second
-shutdown allowance, and systemd filesystem hardening. It is not enabled by the
+It installs the executable and read-only UI assets into `/usr/lib/alfc` using
+`cp -a --no-preserve=ownership`, creates `/usr/bin/alfc`, installs the default
+configuration at `/etc/alfc/alfc.config.json` (marked in
+`backup=('etc/alfc/alfc.config.json')`), installs a desktop launcher entry at
+`/usr/share/applications/alfc.desktop`, and places docs and license files under
+the usual `/usr/share` locations. Widget and Omarchy scripts retain their
+executable permission; both desktop integrations are opt-in and installed in
+each user's account. The documentation directory preserves
+root/common/widget/AUR Markdown paths so relative links in the installed README
+remain usable. The optional [Omarchy integration](../OMARCHY.md) helpers and
+Quickshell module are staged under `/usr/lib/alfc/omarchy`; the packaged Plasma
+protocol guard remains available for its user-session installer. Both installers
+require Python 3; runtime requirements are documented separately from the
+backend's native-library requirements.
+
+The systemd service is generated in `package()` from the release archive's
+`bootstrap/scripts/linux/alfc.service` template (delivered at archive root as
+`alfc.service`). `PKGBUILD` substitutes `/usr/lib/alfc`, injects
+`Environment=ALFC_CONFIG_PATH=/etc/alfc/alfc.config.json` and
+`ConfigurationDirectory=alfc`, and removes `/usr/lib/alfc` from
+`ReadWritePaths=` so `/usr/lib/alfc` remains strictly read-only while settings
+save under `/etc/alfc`. `aur/alfc.service` in this repository is a rendered
+reference copy verified by automated tests — **do not copy `aur/alfc.service`
+into the AUR repository**. The unit uses `Type=exec`, `Restart=on-failure`,
+`StartLimitIntervalSec=60s`, `StartLimitBurst=5`, a 15-second shutdown
+allowance, and Bun-compatible systemd sandboxing (`ProtectSystem=strict`,
+`PrivateDevices=true`, kernel/cgroup/clock/hostname/namespace/capability
+restrictions, omitting `MemoryDenyWriteExecute` for Bun/JSC JIT and omitting
+`ProtectKernelTunables` so `/proc/acpi/call` and
+`/sys/devices/virtual/powercap` remain writable). It is not enabled by the
 package automatically.
 
-The installed ALPM `PreTransaction` hook stops ALFC before an upgrade or removal
-changes package files. `AbortOnFail` prevents that transaction when the helper
-cannot verify the vendor unit and its effective executable or cannot finish the
-stop. This also waits for an already activating or deactivating unit, which an
-`is-active` check would skip. Policy drop-ins that retain the packaged executable
-remain supported; an override that selects another installation is refused.
-An unavailable systemd manager or an unverified/missing unit requires resolving
-that service state before retrying; the helper does not claim an offline stop.
-After upgrading, restart the service explicitly when it should be running.
+The installed ALPM `PreTransaction` hook
+(`/usr/share/libalpm/hooks/50-alfc-stop-service.hook`) runs
+`/usr/share/libalpm/scripts/alfc-package-stop` before an upgrade or removal
+changes package files. When PID 1 systemd is not active (`[ ! -d /run/systemd/system ]`,
+such as inside an offline `arch-chroot` or recovery image), both
+`alfc-package-stop` and `alfc.install`'s `pre_remove()` exit `0` cleanly as a
+safe no-op instead of blocking package operations. On a booted systemd host,
+`AbortOnFail` prevents the transaction when the helper cannot verify the vendor
+unit and its effective executable or cannot finish the stop. This also waits for
+an already activating or deactivating unit, which an `is-active` check would
+skip. Policy drop-ins that retain the packaged executable remain supported; an
+override that selects another installation is refused. After upgrading, restart
+the service explicitly when it should be running.
 
 This protection requires the hook to be installed before the transaction begins.
 When migrating from an older package that lacks it, stop ALFC successfully before
-the first upgrade or removal. Package hook overrides can also disable it.
-The removal scriptlet's fallback stop returns failures, but libalpm ignores
-scriptlet return values and continues removing files. The aborting hook is what
-retains the package on a shutdown failure. See the pacman source
+the first upgrade or removal. Package hook overrides can also disable it. Even
+if the hook was masked or unavailable, `pre_remove()` in `alfc.install` still
+checks `[ -d /run/systemd/system ]` and runs
+`/usr/share/libalpm/scripts/alfc-package-stop` ownership verification before
+calling `systemctl disable`, so a masked hook can never stop or disable a
+foreign unit. Note that libalpm ignores scriptlet return values and continues
+removing files; the aborting hook is what retains the package on a shutdown
+failure. See the pacman source
 [hook documentation](https://github.com/devkitPro/pacman/blob/cf473bcfbd275044250fa6ce3703dd7059a52273/doc/alpm-hooks.5.asciidoc#L86-L88),
 [transaction guard](https://github.com/devkitPro/pacman/blob/cf473bcfbd275044250fa6ce3703dd7059a52273/lib/libalpm/trans.c#L201-L204),
 and [removal scriptlet call](https://github.com/devkitPro/pacman/blob/cf473bcfbd275044250fa6ce3703dd7059a52273/lib/libalpm/remove.c#L706-L713)
@@ -61,21 +90,41 @@ or update the AUR package instead.
 1. Package stable releases only: `pkgver` cannot contain a hyphen, so prerelease
    tags such as `v2.0.0-alpha.8` are tested from their archives instead. Set
    `pkgver` to the release version without the `v` prefix and reset `pkgrel` to 1.
-2. Download the published archive and `SHA256SUMS`. Verify the release asset digest,
-   then run `updpkgsums` to replace `SKIP` with that pinned digest.
+2. Download the published archive and `SHA256SUMS`. Verify the release asset
+   digest, then run `updpkgsums` to replace the tarball's `'SKIP'` placeholder
+   with that pinned digest (keeping the local file digests up to date).
 3. Generate `.SRCINFO` with `makepkg --printsrcinfo > .SRCINFO`.
-4. Review `PKGBUILD`, `.SRCINFO`, and hooks; run `makepkg --verifysource` and test
-   `makepkg -si` on an isolated Arch machine. This changes system packages and is
-   not part of cloud unit tests.
-5. Validate service start, stop, upgrade, preserved configuration, and widget
+4. Build in a clean chroot with `pkgctl build` (from `devtools`) and lint both
+   the recipe and built package archive with `namcap PKGBUILD *.pkg.tar.zst`.
+   Also review `PKGBUILD`, `.SRCINFO`, hooks, and `alfc.desktop`, run
+   `makepkg --verifysource`, and test installation on an isolated Arch machine.
+   This changes system packages and is not part of cloud unit tests.
+5. Validate service start, stop, upgrade, preserved `/etc/alfc/alfc.config.json`
+   configuration, desktop launcher entry, and optional widget/Omarchy
    installation on supported hardware before publishing.
+6. Packaging-source licensing: following Arch Linux
+   [RFC-0040](https://rfc.archlinux.page/0040-license-package-sources/), AUR
+   packaging sources (`PKGBUILD`, `alfc.install`, hooks, and helper scripts) are
+   submitted under `0BSD` (SPDX) while the upstream ALFC software remains
+   licensed under `MIT`.
 
-For the first submission, clone `ssh://aur@aur.archlinux.org/alfc-bin.git` and copy
-`PKGBUILD`, `alfc.install`, `alfc-stop-service.hook`, and `alfc-package-stop` from
-this checkout. Generate `.SRCINFO` in that AUR checkout, commit those five files,
-and push it. Later updates follow the same
-version/checksum/source-info sequence. Do not assume a path such as `../PKGBUILD`
-points back to this repository after cloning elsewhere.
+For the first submission, clone `ssh://aur@aur.archlinux.org/alfc-bin.git` and
+copy these five checked-in files from this checkout — **do not copy
+`aur/alfc.service`** (it is generated from the archive template during
+`package()`):
+
+- `PKGBUILD`
+- `alfc.install`
+- `alfc-stop-service.hook`
+- `alfc-package-stop`
+- `alfc.desktop`
+
+Generate `.SRCINFO` in that AUR checkout (`makepkg --printsrcinfo > .SRCINFO`),
+commit those **six** files (`PKGBUILD`, `.SRCINFO`, `alfc.install`,
+`alfc-stop-service.hook`, `alfc-package-stop`, `alfc.desktop`), and push it.
+Later updates follow the same version/checksum/source-info sequence. Do not
+assume a path such as `../PKGBUILD` points back to this repository after cloning
+elsewhere.
 
 ## User operations
 
@@ -91,22 +140,32 @@ sudo systemctl enable --now alfc
 journalctl -u alfc -f
 ```
 
-The UI is at `http://localhost:5522`; explicit IPv4 and IPv6 loopback URLs also
-work when the respective address family is available. Install the optional KDE
-widget as the desktop user:
+The UI is at `http://localhost:5522` (or launch it from your desktop app menu
+via the installed `ALFC` desktop entry); explicit IPv4 and IPv6 loopback URLs
+also work when the respective address family is available. Configuration lives
+at `/etc/alfc/alfc.config.json`. Install the optional KDE widget or Omarchy bar
+module as the desktop user:
 
 ```sh
 /usr/lib/alfc/plasmoid/install.sh
+/usr/lib/alfc/omarchy/install.sh
 ```
 
-After an upgrade, restart the service and rerun the widget helper to upgrade an
-already installed widget. To remove the widget, run
-`/usr/lib/alfc/plasmoid/uninstall.sh` as the desktop user before removing the
-package. If the package has already been removed, use `plasmoid/uninstall.sh`
-from an extracted ALFC release. These helpers check the installed widget's
-identity before changing it and require Python 3.
+After an upgrade, restart the service and rerun the relevant desktop helper to
+upgrade an already installed widget or Omarchy bar module. To remove them, run
+`/usr/lib/alfc/plasmoid/uninstall.sh` or `/usr/lib/alfc/omarchy/uninstall.sh` as
+the desktop user before removing the package. If the package has already been
+removed, use `plasmoid/uninstall.sh` or `omarchy/uninstall.sh` from an extracted
+ALFC release. These helpers check installed identity before changing files and
+require Python 3.
 
-Pacman preserves a modified configuration as `.pacsave` on ordinary removal;
-`--nosave` suppresses that backup. Inspect pacman's output and service logs if
-the pre-transaction stop fails, then retry after resolving the shutdown issue.
-The hook does not prove that unresponsive firmware completed its BIOS handoff.
+Pacman preserves a modified `/etc/alfc/alfc.config.json` as
+`/etc/alfc/alfc.config.json.pacsave` on ordinary removal; `--nosave` suppresses
+that backup. When upgrading from an older AUR package that stored configuration
+at `/usr/lib/alfc/alfc.config.json`, `alfc.install`'s `pre_upgrade()`
+automatically copies a regular legacy file to `/etc/alfc/alfc.config.json`
+(preserving permissions without following symlinks or overwriting an existing
+destination) before pacman replaces package files. Inspect pacman's output and
+service logs if the pre-transaction stop fails, then retry after resolving the
+shutdown issue. The hook does not prove that unresponsive firmware completed its
+BIOS handoff.
