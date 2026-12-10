@@ -151,7 +151,10 @@ for the full log sequence and
 Settings are saved in `/opt/alfc/alfc.config.json` for manual installs, or
 `/etc/alfc/alfc.config.json` for the Arch package (via
 `Environment=ALFC_CONFIG_PATH=/etc/alfc/alfc.config.json` and
-`ConfigurationDirectory=alfc`, keeping `/usr/lib/alfc` strictly read-only).
+`ConfigurationDirectory=alfc`, keeping `/usr/lib/alfc` strictly read-only;
+upgrading from an older AUR package automatically copies a regular legacy
+`/usr/lib/alfc/alfc.config.json` to `/etc/alfc/alfc.config.json` without
+following symlinks or overwriting an existing file).
 Any deployment can override the configuration file path with the
 `ALFC_CONFIG_PATH` environment variable. Change settings in the web UI or
 widget. To edit the file by hand, stop the service first, because the running

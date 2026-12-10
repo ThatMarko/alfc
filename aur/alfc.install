@@ -25,6 +25,34 @@ post_install() {
   echo "    /usr/lib/alfc/omarchy/install.sh"
 }
 
+pre_upgrade() {
+  local old_config="/usr/lib/alfc/alfc.config.json"
+  local new_dir="/etc/alfc"
+  local new_config="${new_dir}/alfc.config.json"
+
+  # Migrate legacy in-tree configuration before libalpm removes the old path
+  # and extracts the new /etc/alfc backup default. Never follow symlinks or
+  # overwrite an existing destination.
+  if [ -L "$old_config" ] || [ ! -f "$old_config" ]; then
+    return 0
+  fi
+  if [ -L "$new_dir" ]; then
+    return 0
+  fi
+  if [ -e "$new_dir" ] && [ ! -d "$new_dir" ]; then
+    return 0
+  fi
+  if [ -L "$new_config" ] || [ -e "$new_config" ]; then
+    return 0
+  fi
+
+  if [ ! -d "$new_dir" ]; then
+    install -dm755 "$new_dir" || return 1
+  fi
+  cp -p -- "$old_config" "$new_config" || return 1
+  echo "==> Migrated ALFC configuration from ${old_config} to ${new_config}."
+}
+
 post_upgrade() {
   echo "==> ALFC upgraded."
   echo ""

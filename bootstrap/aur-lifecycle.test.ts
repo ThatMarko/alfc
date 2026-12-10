@@ -1,6 +1,16 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -142,6 +152,43 @@ describe("AUR packaging metadata and systemd hardening", () => {
     );
     expect(aurUnit).not.toMatch(/^ReadWritePaths=.*\/usr\/lib\/alfc/m);
   });
+
+  it("defines pre_upgrade() in aur/alfc.install with symlink, non-overwrite, and cp -p guards", async () => {
+    const installScriptlet = await readFile(
+      path.join(aurDirectory, "alfc.install"),
+      "utf8",
+    );
+    const preUpgradeBody = installScriptlet.match(
+      /pre_upgrade\(\)\s*\{[\s\S]*?\n\}/,
+    )?.[0];
+    expect(preUpgradeBody).toBeDefined();
+    if (!preUpgradeBody) {
+      return;
+    }
+
+    expect(preUpgradeBody).toContain(
+      'old_config="/usr/lib/alfc/alfc.config.json"',
+    );
+    expect(preUpgradeBody).toContain('new_dir="/etc/alfc"');
+    expect(preUpgradeBody).toContain(
+      'new_config="${new_dir}/alfc.config.json"',
+    );
+    expect(preUpgradeBody).toContain('[ -L "$old_config" ]');
+    expect(preUpgradeBody).toContain('[ ! -f "$old_config" ]');
+    expect(preUpgradeBody).toContain('[ -L "$new_dir" ]');
+    expect(preUpgradeBody).toContain(
+      '[ -e "$new_dir" ] && [ ! -d "$new_dir" ]',
+    );
+    expect(preUpgradeBody).toContain(
+      '[ -L "$new_config" ] || [ -e "$new_config" ]',
+    );
+    expect(preUpgradeBody).toContain('install -dm755 "$new_dir"');
+    expect(preUpgradeBody).toContain('cp -p -- "$old_config" "$new_config"');
+    expect(preUpgradeBody).toContain(
+      "==> Migrated ALFC configuration from ${old_config} to ${new_config}.",
+    );
+    expect(preUpgradeBody).not.toMatch(/\bmv\b/);
+  });
 });
 
 describe.skipIf(process.platform === "win32")("AUR service lifecycle", () => {
@@ -150,11 +197,19 @@ describe.skipIf(process.platform === "win32")("AUR service lifecycle", () => {
   let systemdDir: string;
   let stopHelperPath: string;
   let installScriptletPath: string;
+  let legacyDir: string;
+  let legacyConfigPath: string;
+  let etcAlfcDir: string;
+  let etcAlfcConfigPath: string;
 
   beforeEach(async () => {
     directory = await mkdtemp(path.join(os.tmpdir(), "alfc-aur-lifecycle-"));
     log = path.join(directory, "systemctl.log");
     systemdDir = path.join(directory, "run/systemd/system");
+    legacyDir = path.join(directory, "usr/lib/alfc");
+    legacyConfigPath = path.join(legacyDir, "alfc.config.json");
+    etcAlfcDir = path.join(directory, "etc/alfc");
+    etcAlfcConfigPath = path.join(etcAlfcDir, "alfc.config.json");
     await mkdir(systemdDir, { recursive: true });
 
     const helperSource = await readFile(
@@ -180,7 +235,9 @@ describe.skipIf(process.platform === "win32")("AUR service lifecycle", () => {
         .replaceAll(
           "/usr/share/libalpm/scripts/alfc-package-stop",
           stopHelperPath,
-        ),
+        )
+        .replaceAll("/usr/lib/alfc/alfc.config.json", legacyConfigPath)
+        .replaceAll("/etc/alfc", etcAlfcDir),
       "utf8",
     );
 
@@ -389,6 +446,19 @@ esac
     ]);
   });
 
+  function runPreUpgrade() {
+    return execute(
+      "bash",
+      [
+        "-c",
+        'source "$1"; pre_upgrade',
+        "alfc-aur-fixture",
+        installScriptletPath,
+      ],
+      { env: process.env },
+    );
+  }
+
   it("reports the fallback deregistration failure after the stop", async () => {
     await expect(
       run("scriptlet", { disableFailure: true, enabled: true }),
@@ -396,5 +466,108 @@ esac
     expect(await readFile(path.join(directory, "stopped"), "utf8")).toBe(
       "stopped\n",
     );
+  });
+
+  it("migrates a regular legacy config with mode 0600 and preserves contents and permissions in pre_upgrade", async () => {
+    const legacyContent = '{"fanMode":"fixed","fixedSpeed":72}\n';
+    await mkdir(legacyDir, { recursive: true });
+    await writeFile(legacyConfigPath, legacyContent, { mode: 0o600 });
+    await chmod(legacyConfigPath, 0o600);
+
+    const { stdout } = await runPreUpgrade();
+    expect(stdout).toContain(
+      `==> Migrated ALFC configuration from ${legacyConfigPath} to ${etcAlfcConfigPath}.`,
+    );
+    expect(await readFile(etcAlfcConfigPath, "utf8")).toBe(legacyContent);
+    expect((await stat(etcAlfcConfigPath)).mode & 0o777).toBe(0o600);
+    expect((await stat(etcAlfcDir)).mode & 0o777).toBe(0o755);
+    expect(await readFile(legacyConfigPath, "utf8")).toBe(legacyContent);
+  });
+
+  it("leaves an existing /etc/alfc/alfc.config.json untouched in pre_upgrade", async () => {
+    const legacyContent = '{"fanMode":"fixed","fixedSpeed":80}\n';
+    const existingContent = '{"fanMode":"auto"}\n';
+    await mkdir(legacyDir, { recursive: true });
+    await writeFile(legacyConfigPath, legacyContent, { mode: 0o600 });
+    await mkdir(etcAlfcDir, { recursive: true });
+    await writeFile(etcAlfcConfigPath, existingContent, { mode: 0o600 });
+
+    const { stdout } = await runPreUpgrade();
+    expect(stdout).not.toContain("Migrated ALFC configuration");
+    expect(await readFile(etcAlfcConfigPath, "utf8")).toBe(existingContent);
+  });
+
+  it("skips pre_upgrade migration when the legacy source is a symlink", async () => {
+    const outsideTarget = path.join(directory, "outside-legacy.json");
+    await writeFile(outsideTarget, '{"fanMode":"fixed"}\n', { mode: 0o600 });
+    await mkdir(legacyDir, { recursive: true });
+    await symlink(outsideTarget, legacyConfigPath);
+
+    const { stdout } = await runPreUpgrade();
+    expect(stdout).not.toContain("Migrated ALFC configuration");
+    await expect(lstat(etcAlfcDir)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("skips pre_upgrade migration when /etc/alfc is a symlink", async () => {
+    const outsideDir = path.join(directory, "outside-etc");
+    await mkdir(legacyDir, { recursive: true });
+    await writeFile(legacyConfigPath, '{"fanMode":"fixed"}\n', {
+      mode: 0o600,
+    });
+    await mkdir(outsideDir, { recursive: true });
+    await mkdir(path.dirname(etcAlfcDir), { recursive: true });
+    await symlink(outsideDir, etcAlfcDir);
+
+    const { stdout } = await runPreUpgrade();
+    expect(stdout).not.toContain("Migrated ALFC configuration");
+    expect((await lstat(etcAlfcDir)).isSymbolicLink()).toBe(true);
+    await expect(
+      lstat(path.join(outsideDir, "alfc.config.json")),
+    ).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("skips pre_upgrade migration when the destination file is a symlink", async () => {
+    const danglingTarget = path.join(directory, "should-not-be-created.json");
+    await mkdir(legacyDir, { recursive: true });
+    await writeFile(legacyConfigPath, '{"fanMode":"fixed"}\n', {
+      mode: 0o600,
+    });
+    await mkdir(etcAlfcDir, { recursive: true });
+    await symlink(danglingTarget, etcAlfcConfigPath);
+
+    const { stdout } = await runPreUpgrade();
+    expect(stdout).not.toContain("Migrated ALFC configuration");
+    expect((await lstat(etcAlfcConfigPath)).isSymbolicLink()).toBe(true);
+    await expect(lstat(danglingTarget)).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+
+    const existingTarget = path.join(directory, "existing-target.json");
+    await writeFile(existingTarget, '{"keep":true}\n', { mode: 0o600 });
+    await rm(etcAlfcConfigPath, { force: true });
+    await symlink(existingTarget, etcAlfcConfigPath);
+
+    const secondRun = await runPreUpgrade();
+    expect(secondRun.stdout).not.toContain("Migrated ALFC configuration");
+    expect(await readFile(existingTarget, "utf8")).toBe('{"keep":true}\n');
+  });
+
+  it("skips pre_upgrade migration safely when /etc/alfc exists as a regular file", async () => {
+    await mkdir(legacyDir, { recursive: true });
+    await writeFile(legacyConfigPath, '{"fanMode":"fixed"}\n', {
+      mode: 0o600,
+    });
+    await mkdir(path.dirname(etcAlfcDir), { recursive: true });
+    await writeFile(etcAlfcDir, "not-a-directory\n", "utf8");
+
+    const { stdout } = await runPreUpgrade();
+    expect(stdout).not.toContain("Migrated ALFC configuration");
+    expect(await readFile(etcAlfcDir, "utf8")).toBe("not-a-directory\n");
+  });
+
+  it("no-ops cleanly in pre_upgrade when the legacy source does not exist", async () => {
+    const { stdout } = await runPreUpgrade();
+    expect(stdout.trim()).toBe("");
+    await expect(lstat(etcAlfcDir)).rejects.toMatchObject({ code: "ENOENT" });
   });
 });

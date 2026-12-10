@@ -161,6 +161,11 @@ require Python 3.
 
 Pacman preserves a modified `/etc/alfc/alfc.config.json` as
 `/etc/alfc/alfc.config.json.pacsave` on ordinary removal; `--nosave` suppresses
-that backup. Inspect pacman's output and service logs if the pre-transaction
-stop fails, then retry after resolving the shutdown issue. The hook does not
-prove that unresponsive firmware completed its BIOS handoff.
+that backup. When upgrading from an older AUR package that stored configuration
+at `/usr/lib/alfc/alfc.config.json`, `alfc.install`'s `pre_upgrade()`
+automatically copies a regular legacy file to `/etc/alfc/alfc.config.json`
+(preserving permissions without following symlinks or overwriting an existing
+destination) before pacman replaces package files. Inspect pacman's output and
+service logs if the pre-transaction stop fails, then retry after resolving the
+shutdown issue. The hook does not prove that unresponsive firmware completed its
+BIOS handoff.
