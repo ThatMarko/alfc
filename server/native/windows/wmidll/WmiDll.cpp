@@ -15,7 +15,7 @@
 #pragma comment(lib, "wbemuuid.lib")
 
 #define MAX_RESULTS 16
-#define WMI_ENUM_TIMEOUT_MS 5000
+#define WMI_ENUM_TIMEOUT_MS 3000
 #define WMI_METHOD_TIMEOUT_MS 3000
 #define MAX_WMI_ARGS 16
 #define MAX_ARG_NAME_BYTES 63

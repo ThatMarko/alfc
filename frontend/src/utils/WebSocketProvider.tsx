@@ -18,8 +18,12 @@ import { BackendRequests } from "./backendRequests";
 import { errorToast, successToast } from "./misc";
 import { parseBackendMessage, sendBackendMessage } from "./webSocketTransport";
 import {
-  BackendContext,
-  type BackendConnection,
+  BackendActionsContext,
+  BackendActivityContext,
+  BackendStateContext,
+  type BackendActions,
+  type BackendActivity,
+  type BackendState,
   type Command,
 } from "./useWebSocket";
 
@@ -161,8 +165,10 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
           const activityExpected = message.data.isFanControlAvailable !== false;
           if (!activityExpected) {
             clearActivityTimeout();
+            activityAnchorRef.current = null;
             setActivity(null);
             setIsActivityStale(false);
+            setActivityStaleSeconds(null);
           } else if (!activityExpectedRef.current) {
             setIsActivityStale(false);
             startActivityTimeout();
@@ -263,6 +269,7 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
   const reconnect = useCallback(() => {
     const socket = activeSocketRef.current;
     resetConnection();
+    setConnectionError(null);
     if (
       socket &&
       (socket.readyState === WebSocket.OPEN ||
@@ -312,28 +319,39 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
     [requests],
   );
 
-  const connection = useMemo<BackendConnection>(
+  const actions = useMemo<BackendActions>(
     () => ({
-      state,
-      activity,
-      isActivityStale,
-      activityStaleSeconds,
-      connectionError,
-      isConnected,
       sendRequest,
       reconnect,
     }),
-    [
+    [sendRequest, reconnect],
+  );
+
+  const backendState = useMemo<BackendState>(
+    () => ({
       state,
+      isConnected,
+      connectionError,
+    }),
+    [state, isConnected, connectionError],
+  );
+
+  const backendActivity = useMemo<BackendActivity>(
+    () => ({
       activity,
       isActivityStale,
       activityStaleSeconds,
-      connectionError,
-      isConnected,
-      sendRequest,
-      reconnect,
-    ],
+    }),
+    [activity, isActivityStale, activityStaleSeconds],
   );
 
-  return <BackendContext value={connection}>{children}</BackendContext>;
+  return (
+    <BackendActionsContext value={actions}>
+      <BackendStateContext value={backendState}>
+        <BackendActivityContext value={backendActivity}>
+          {children}
+        </BackendActivityContext>
+      </BackendStateContext>
+    </BackendActionsContext>
+  );
 }

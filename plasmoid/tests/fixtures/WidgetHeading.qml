@@ -3,5 +3,7 @@
 import QtQuick
 Item {
     required property string webUiUrl
+    property var plasmoidItem: null
+    property bool showPinButton: false
     implicitHeight: 0
 }

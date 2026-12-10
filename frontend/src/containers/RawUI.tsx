@@ -1,79 +1,57 @@
-import styled from "@emotion/styled";
-import React, { useRef, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { MessageToServerKind } from "../../../common/types";
 import { managedFanMethods } from "../../../common/methods";
 import { getMethods, setMethods } from "../data/mof";
 import { parseIntegerInRange, validationToast } from "../utils/misc";
-import { useBackendCommand, useWebSocket } from "../utils/useWebSocket";
+import { useBackendCommand, useBackendState } from "../utils/useWebSocket";
 
 const Kind = {
   Get: MessageToServerKind.Get,
   Set: MessageToServerKind.Set,
 } as const;
 type Kind = (typeof Kind)[keyof typeof Kind];
+
 const argumentMaximum = (type: string) =>
   type === "uint16" ? 65535 : type === "uint32" ? 4294967295 : 255;
-
-const StyledHeader = styled.button`
-  width: 100%;
-  margin: 0;
-  padding: 0;
-  justify-content: flex-start;
-
-  background-color: transparent;
-
-  color: inherit;
-  font-size: 18px;
-  font-weight: 650;
-  letter-spacing: inherit;
-  text-align: left;
-  border-radius: 0;
-
-  cursor: pointer;
-`;
-
-const StyledContent = styled.div`
-  font-size: 14px;
-  padding-top: 16px;
-`;
-
-const StyledControls = styled.div`
-  display: flex;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 16px;
-  padding-top: 16px;
-
-  > * {
-    min-width: 0;
-    max-width: 100%;
-  }
-`;
-
-const StyledForm = styled.form`
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  max-width: 100%;
-
-  > * {
-    min-width: 0;
-    max-width: 100%;
-  }
-`;
 
 export function RawUI() {
   const runRef = useRef<HTMLButtonElement>(null);
 
   const [kind, setKind] = useState<Kind>(Kind.Get);
   const [methodName, setMethodName] = useState("");
+  const [methodFilter, setMethodFilter] = useState("");
   const [args, setArgs] = useState<{ [key: string]: string }>({});
   const [isVisible, setIsVisible] = useState(false);
   const [result, setResult] = useState("");
+  const [copied, setCopied] = useState(false);
+  const [statusAnnouncement, setStatusAnnouncement] = useState("");
 
-  const { isConnected, state } = useWebSocket();
+  const { isConnected, state } = useBackendState();
   const { isPending: isRunning, runCommand } = useBackendCommand();
+
+  const methods = kind === Kind.Get ? getMethods : setMethods;
+
+  const methodNameOptions = useMemo(() => {
+    const query = methodFilter.trim().toLowerCase();
+    return Object.entries(methods)
+      .filter(
+        ([name, method]) =>
+          query === "" ||
+          name.toLowerCase().includes(query) ||
+          method.description.toLowerCase().includes(query),
+      )
+      .map(([name]) => {
+        const label =
+          kind === Kind.Set && managedFanMethods.has(name)
+            ? `${name} (managed by ALFC)`
+            : name;
+        return (
+          <option key={name} value={name}>
+            {label}
+          </option>
+        );
+      });
+  }, [kind, methodFilter, methods]);
 
   if (!state) {
     return null;
@@ -91,14 +69,13 @@ export function RawUI() {
     setArgs({});
   };
 
-  const methods = kind === Kind.Get ? getMethods : setMethods;
   const selectedMethod = methodName !== "" ? methods[methodName] : undefined;
 
   const isManaged = kind === Kind.Set && managedFanMethods.has(methodName);
   const isUnavailableBoost =
     kind === Kind.Set &&
     methodName === "SetAIBoostStatus" &&
-    state?.isGpuBoostAvailable !== true;
+    state.isGpuBoostAvailable !== true;
 
   const onSubmit: React.FormEventHandler = (event) => {
     event.preventDefault();
@@ -121,16 +98,18 @@ export function RawUI() {
       if (parsed === null) {
         validationToast(
           `Argument ${arg.name} must be a whole number from 0 to ${maximumForArgument(arg.type)}.`,
+          `validation:raw-arg:${arg.name}`,
         );
         return;
       }
       parsedArgs[arg.name] = parsed;
     }
+    const targetMethod = methodName;
     void runCommand(
       {
         kind,
         methodId: selectedMethod.methodId,
-        methodName,
+        methodName: targetMethod,
         data: parsedArgs,
       },
       false,
@@ -148,30 +127,48 @@ export function RawUI() {
                 ? data
                 : JSON.stringify(data);
       setResult(`${new Date().toLocaleTimeString()}: ${display}`);
+      setCopied(false);
+      setStatusAnnouncement(
+        response
+          ? `${targetMethod} finished: ${display}`
+          : `${targetMethod} failed.`,
+      );
     });
   };
 
-  const methodNameOptions = Object.keys(methods).map((name) => (
-    <option key={name} value={name}>
-      {name}
-    </option>
-  ));
+  const onCopyOutput = async () => {
+    if (!result || !navigator.clipboard?.writeText) return;
+    try {
+      await navigator.clipboard.writeText(result);
+      setCopied(true);
+      setStatusAnnouncement("Command output copied to clipboard.");
+    } catch {
+      setCopied(false);
+    }
+  };
+
   const argumentsComponent =
     !selectedMethod || selectedMethod.inArgs.length === 0 ? null : (
-      <div>
-        Arguments:
-        {selectedMethod.inArgs.map((arg) => (
-          <div key={arg.name}>
-            <label>
-              <em>{arg.type}</em> {arg.name} ({arg.description})
+      <div className="raw-args">
+        <span className="raw-args-heading">Arguments</span>
+        {selectedMethod.inArgs.map((arg) => {
+          const max = maximumForArgument(arg.type);
+          const inputId = `raw-arg-${arg.name}`;
+          const descId = `raw-arg-${arg.name}-desc`;
+          return (
+            <div key={arg.name} className="field raw-arg-field">
+              <label htmlFor={inputId}>
+                {arg.name} <em>({arg.type})</em>
+              </label>
               <input
+                id={inputId}
                 type="number"
                 min={0}
-                max={maximumForArgument(arg.type)}
+                max={max}
                 required
                 step={1}
                 disabled={isBusy}
-                aria-label={`Argument ${arg.name}`}
+                aria-describedby={descId}
                 onChange={(event) => {
                   setArgs((prev) => ({
                     ...prev,
@@ -180,9 +177,12 @@ export function RawUI() {
                 }}
                 value={args[arg.name] ?? ""}
               />
-            </label>
-          </div>
-        ))}
+              <small id={descId}>
+                {arg.description} (0–{max})
+              </small>
+            </div>
+          );
+        })}
       </div>
     );
 
@@ -200,108 +200,155 @@ export function RawUI() {
         ) !== null,
     );
 
-  const content = isVisible && (
-    <StyledContent id="raw-ui-content">
-      <div className="section-description">
-        Advanced hardware commands. Availability depends on the laptop and
-        operating system. Use the fan controls above for managed fan settings.
-      </div>
-      {isManaged && (
-        <p role="status" className="section-description">
-          This fan setting is managed by the backend. Use automatic mode, fixed
-          speed, or the fan curve editor above.
-        </p>
-      )}
-      {isUnavailableBoost && (
-        <p role="status" className="section-description">
-          GPU boost is not available on this system.
-        </p>
-      )}
-      <StyledControls>
-        <StyledForm onSubmit={onSubmit}>
-          <div>
-            <label>
-              <input
-                type="radio"
-                name="kind"
-                value={Kind.Get}
-                checked={kind === Kind.Get}
-                onChange={onKindChange}
-                disabled={isBusy}
-              />
-              Get
-            </label>
-            <br />
-            <label>
-              <input
-                type="radio"
-                name="kind"
-                value={Kind.Set}
-                checked={kind === Kind.Set}
-                onChange={onKindChange}
-                disabled={isBusy}
-              />
-              Set
-            </label>
-          </div>
-          <select
-            name="methodName"
-            aria-label="WMI method name"
-            size={10}
-            disabled={isBusy}
-            style={{ maxWidth: "100%" }}
-            value={methodName}
-            onChange={(event) => {
-              setArgs({});
-              setMethodName(event.target.value);
-            }}
-          >
-            <option value="" disabled>
-              Select a method
-            </option>
-            {methodNameOptions}
-          </select>
-          {argumentsComponent}
-          <div>
-            <button
-              disabled={!isRunnable || isRunning}
-              type="submit"
-              ref={runRef}
-            >
-              Run
-            </button>
-          </div>
-        </StyledForm>
-        <div>
-          <label>
-            Output
-            <br />
-            <textarea
-              readOnly
-              aria-label="WMI command output"
-              rows={4}
-              cols={40}
-              value={result}
-              style={{ maxWidth: "100%" }}
-            />
-          </label>
-        </div>
-      </StyledControls>
-    </StyledContent>
-  );
-
   return (
     <section className="panel" aria-label="Advanced diagnostics">
-      <StyledHeader
-        type="button"
-        aria-label="Toggle Raw UI"
-        onClick={() => setIsVisible(!isVisible)}
-        aria-expanded={isVisible}
-        aria-controls="raw-ui-content"
-      >
-        {isVisible ? "▾" : "▸"} Advanced diagnostics
-      </StyledHeader>
-      {content}
+      <h2 className="raw-disclosure-heading">
+        <button
+          type="button"
+          className="raw-disclosure-button"
+          onClick={() => setIsVisible((open) => !open)}
+          aria-expanded={isVisible}
+          aria-controls="raw-ui-content"
+        >
+          <span aria-hidden="true">{isVisible ? "▾" : "▸"}</span> Advanced
+          diagnostics
+        </button>
+      </h2>
+      {isVisible && (
+        <div id="raw-ui-content" className="raw-content">
+          <p className="section-description">
+            Advanced hardware commands. Availability depends on the laptop and
+            operating system. Use the fan controls above for managed fan
+            settings.
+          </p>
+          {kind === Kind.Set && (
+            <p className="raw-caution" role="note">
+              Caution: Set commands write directly to laptop firmware. Verify
+              the method and argument values before running.
+            </p>
+          )}
+          {isManaged && (
+            <p role="status" className="section-description">
+              This fan setting is managed by the backend. Use automatic mode,
+              fixed speed, or the fan curve editor above.
+            </p>
+          )}
+          {isUnavailableBoost && (
+            <p role="status" className="section-description">
+              GPU boost is not available on this system.
+            </p>
+          )}
+          <div className="raw-controls">
+            <form className="raw-form" onSubmit={onSubmit}>
+              <fieldset className="raw-kind-group" disabled={isBusy}>
+                <legend>Command type</legend>
+                <label>
+                  <input
+                    type="radio"
+                    name="kind"
+                    value={Kind.Get}
+                    checked={kind === Kind.Get}
+                    onChange={onKindChange}
+                  />
+                  Get
+                </label>
+                <label>
+                  <input
+                    type="radio"
+                    name="kind"
+                    value={Kind.Set}
+                    checked={kind === Kind.Set}
+                    onChange={onKindChange}
+                  />
+                  Set
+                </label>
+              </fieldset>
+              <div className="raw-method-picker">
+                <div className="field raw-filter-field">
+                  <label htmlFor="raw-method-filter">Filter methods</label>
+                  <input
+                    id="raw-method-filter"
+                    type="search"
+                    placeholder="Filter by name or description…"
+                    disabled={isBusy}
+                    value={methodFilter}
+                    onChange={(event) => setMethodFilter(event.target.value)}
+                  />
+                </div>
+                <select
+                  name="methodName"
+                  aria-label="WMI method name"
+                  size={10}
+                  disabled={isBusy}
+                  value={methodName}
+                  onChange={(event) => {
+                    setArgs({});
+                    setMethodName(event.target.value);
+                  }}
+                >
+                  <option value="" disabled>
+                    Select a method
+                  </option>
+                  {methodNameOptions}
+                </select>
+              </div>
+              {selectedMethod && (
+                <div className="raw-method-meta">
+                  <p>
+                    <strong>{selectedMethod.methodName}</strong>{" "}
+                    <code>ID {selectedMethod.methodId}</code>
+                  </p>
+                  <p className="section-description">
+                    {selectedMethod.description}
+                  </p>
+                  {selectedMethod.outArgs.length > 0 && (
+                    <p className="raw-out-args">
+                      Returns:{" "}
+                      {selectedMethod.outArgs
+                        .map((arg) => `${arg.name} (${arg.type})`)
+                        .join(", ")}
+                    </p>
+                  )}
+                </div>
+              )}
+              {argumentsComponent}
+              <div>
+                <button
+                  disabled={!isRunnable || isRunning}
+                  type="submit"
+                  ref={runRef}
+                >
+                  {isRunning ? "Running…" : "Run"}
+                </button>
+              </div>
+            </form>
+            <div className="raw-output-panel">
+              <div className="raw-output-header">
+                <label htmlFor="raw-command-output">Output</label>
+                <button
+                  type="button"
+                  className="secondary-button raw-copy-button"
+                  disabled={!result}
+                  onClick={() => void onCopyOutput()}
+                >
+                  {copied ? "Copied" : "Copy output"}
+                </button>
+              </div>
+              <textarea
+                id="raw-command-output"
+                readOnly
+                aria-label="WMI command output"
+                rows={4}
+                cols={40}
+                value={result}
+              />
+            </div>
+          </div>
+          <p className="sr-only" role="status" aria-live="polite">
+            {statusAnnouncement}
+          </p>
+        </div>
+      )}
     </section>
   );
 }

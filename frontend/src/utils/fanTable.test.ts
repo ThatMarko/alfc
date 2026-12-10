@@ -1,4 +1,8 @@
-import { fanTableInsertionTemperature } from "./fanTable";
+import {
+  createFanRowId,
+  fanTableInsertionSpeed,
+  fanTableInsertionTemperature,
+} from "./fanTable";
 
 describe("fan curve row insertion", () => {
   it("inserts strictly between existing rows and allows zero before the first row", () => {
@@ -48,5 +52,51 @@ describe("fan curve row insertion", () => {
         1,
       ),
     ).toBeNull();
+  });
+
+  it("interpolates inserted row speed as a compact midpoint between adjacent rows", () => {
+    expect(
+      fanTableInsertionSpeed(
+        [
+          ["40", "15"],
+          ["83", "50"],
+        ],
+        0,
+      ),
+    ).toBe(15);
+    expect(
+      fanTableInsertionSpeed(
+        [
+          ["40", "15"],
+          ["83", "50"],
+        ],
+        1,
+      ),
+    ).toBe(33);
+    expect(
+      fanTableInsertionSpeed(
+        [
+          ["40", "15.2"],
+          ["83", "15.4"],
+        ],
+        1,
+      ),
+    ).toBe(15.3);
+  });
+
+  it("generates unique row IDs even without crypto.randomUUID", () => {
+    const first = createFanRowId();
+    const second = createFanRowId();
+    expect(first).not.toBe(second);
+    const originalCrypto = globalThis.crypto;
+    vi.stubGlobal("crypto", {});
+    try {
+      const fallbackA = createFanRowId();
+      const fallbackB = createFanRowId();
+      expect(fallbackA).not.toBe(fallbackB);
+      expect(fallbackA).toMatch(/^fan-row-/);
+    } finally {
+      vi.stubGlobal("crypto", originalCrypto);
+    }
   });
 });

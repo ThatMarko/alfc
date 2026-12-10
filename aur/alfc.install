@@ -16,9 +16,13 @@ post_install() {
   echo "    sudo systemctl enable --now alfc"
   echo ""
   echo "  Web UI: http://localhost:5522"
+  echo "  Config: /etc/alfc/alfc.config.json"
   echo ""
-  echo "  KDE Plasma 6 widget (optional):"
+  echo "  KDE Plasma 6 widget (optional, run as desktop user):"
   echo "    /usr/lib/alfc/plasmoid/install.sh"
+  echo ""
+  echo "  Omarchy bar module (optional, run as desktop user):"
+  echo "    /usr/lib/alfc/omarchy/install.sh"
 }
 
 post_upgrade() {
@@ -28,15 +32,29 @@ post_upgrade() {
   echo ""
   echo "  Upgrade KDE widget as the desktop user (if installed):"
   echo "    /usr/lib/alfc/plasmoid/install.sh"
+  echo ""
+  echo "  Upgrade Omarchy bar module as the desktop user (if installed):"
+  echo "    /usr/lib/alfc/omarchy/install.sh"
 }
 
 pre_remove() {
-  # The installed AbortOnFail pre-transaction hook is the removal guard. This
-  # fallback also waits for activating/deactivating units; its return alone
-  # cannot abort libalpm's transaction if the hook was unavailable or disabled.
-  systemctl stop alfc || return $?
-  if systemctl is-enabled --quiet alfc 2>/dev/null; then
-    systemctl disable alfc
+  # Offline chroots and recovery images have no running systemd PID 1.
+  if [ ! -d /run/systemd/system ]; then
+    return 0
+  fi
+
+  # The installed AbortOnFail pre-transaction hook is the removal guard. If the
+  # hook was unavailable or masked, still verify unit ownership via the packaged
+  # helper before stopping or disabling alfc.service so a foreign unit is never
+  # touched.
+  if [ -x /usr/share/libalpm/scripts/alfc-package-stop ]; then
+    /usr/share/libalpm/scripts/alfc-package-stop || return $?
+  else
+    echo "ALFC pre_remove aborted: /usr/share/libalpm/scripts/alfc-package-stop is missing; service left untouched." >&2
+    return 1
+  fi
+  if systemctl is-enabled --quiet alfc.service 2>/dev/null; then
+    systemctl disable alfc.service
   fi
 }
 
@@ -46,5 +64,8 @@ post_remove() {
   echo "  To remove the KDE widget (if installed):"
   echo "    Run ./plasmoid/uninstall.sh from an extracted ALFC release as the desktop user."
   echo ""
-  echo "  Config file preserved at /usr/lib/alfc/alfc.config.json.pacsave (if modified)"
+  echo "  To remove the Omarchy bar module (if installed):"
+  echo "    Run ./omarchy/uninstall.sh from an extracted ALFC release as the desktop user."
+  echo ""
+  echo "  Config file preserved at /etc/alfc/alfc.config.json.pacsave (if modified)"
 }

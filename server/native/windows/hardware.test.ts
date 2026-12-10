@@ -1,5 +1,11 @@
 import type { HardwareRequest, HardwareResponse } from "./hardware-protocol";
 
+const existsSyncMock = vi.hoisted(() => vi.fn(() => true));
+
+vi.mock("node:fs", () => ({
+  existsSync: existsSyncMock,
+}));
+
 class FakeWorker {
   static instances: FakeWorker[] = [];
   onmessage?: (event: MessageEvent<HardwareResponse>) => void;
@@ -9,7 +15,10 @@ class FakeWorker {
   terminate = vi.fn();
   unref = vi.fn();
 
-  constructor(readonly url: string) {
+  constructor(
+    readonly url: string,
+    readonly options?: WorkerOptions,
+  ) {
     FakeWorker.instances.push(this);
   }
 
@@ -35,6 +44,8 @@ describe("Windows hardware worker bridge", () => {
     vi.resetModules();
     vi.useFakeTimers();
     FakeWorker.instances = [];
+    existsSyncMock.mockReset();
+    existsSyncMock.mockReturnValue(true);
     vi.stubGlobal("Worker", FakeWorker);
   });
 
@@ -210,8 +221,44 @@ describe("Windows hardware worker bridge", () => {
     const hardware = await import("./hardware");
     const pending = hardware.tuneInit();
     const worker = FakeWorker.instances[0]!;
+    expect(worker.options).toEqual({ smol: true });
     await vi.advanceTimersByTimeAsync(19_999);
     worker.respond({ id: 1, ok: true });
     await expect(pending).resolves.toBeUndefined();
+  });
+
+  it("spawns WMI and CPUOC workers with smol: true", async () => {
+    const hardware = await import("./hardware");
+    const wmi = hardware.wmiInit();
+    const cpu = hardware.tuneInit();
+    expect(FakeWorker.instances).toHaveLength(2);
+    expect(FakeWorker.instances[0]?.options).toEqual({ smol: true });
+    expect(FakeWorker.instances[1]?.options).toEqual({ smol: true });
+    FakeWorker.instances[0]?.respond({ id: 1, ok: true });
+    FakeWorker.instances[1]?.respond({ id: 1, ok: true });
+    await Promise.all([wmi, cpu]);
+  });
+
+  it("rejects CPU tuning without spawning a worker when CPUOC.dll is absent", async () => {
+    existsSyncMock.mockReturnValue(false);
+    const hardware = await import("./hardware");
+    const failed = vi.fn();
+    hardware.onHardwareFailure(failed);
+
+    await expect(hardware.tuneInit()).rejects.toThrow(
+      /CPUOC\.dll not found.*CPU tuning is unavailable\./,
+    );
+    await expect(hardware.tune(37, 106)).rejects.toThrow(
+      /CPUOC\.dll not found.*CPU tuning is unavailable\./,
+    );
+    expect(FakeWorker.instances).toHaveLength(0);
+    expect(failed).not.toHaveBeenCalled();
+
+    // WMI still spawns its own worker normally when CPUOC.dll is missing.
+    const wmi = hardware.wmiInit();
+    expect(FakeWorker.instances).toHaveLength(1);
+    expect(FakeWorker.instances[0]?.options).toEqual({ smol: true });
+    FakeWorker.instances[0]?.respond({ id: 1, ok: true });
+    await expect(wmi).resolves.toBeUndefined();
   });
 });

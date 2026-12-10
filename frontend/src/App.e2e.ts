@@ -92,7 +92,7 @@ test("mode follows backend snapshots and only its own response settles a command
   const server = await backend(page);
   const fixed = page.getByLabel("Fixed fan speed percentage");
   await expect(fixed).toBeEnabled();
-  const mode = page.getByRole("button", { name: "Switch to fixed mode" });
+  const mode = page.getByRole("button", { name: "Fixed speed", exact: true });
   await mode.click();
   await expect.poll(() => server.requests.length).toBe(1);
   await expect(mode).toBeDisabled();
@@ -146,7 +146,7 @@ test("unrelated snapshots preserve drafts and tuning uses correlated acknowledge
   page,
 }) => {
   const server = await backend(page);
-  const pl1 = page.getByLabel("PL1 power limit in watts");
+  const pl1 = page.getByLabel("PL1 (W)");
   const temperature = page.getByLabel("CPU temperature for row 1");
   await pl1.fill("62");
   await temperature.fill("41.5");
@@ -212,7 +212,7 @@ test("inactive fixed presets and fan curves can be saved without changing modes"
   server.push({ fixedPercentage: 65 });
   server.send({ kind: "success", requestId: server.requests[0]?.requestId });
   await expect(
-    page.getByRole("button", { name: "Switch to auto mode" }),
+    page.getByRole("button", { name: "Automatic", exact: true }),
   ).toHaveAttribute("aria-pressed", "true");
 
   server.push({ doFixedSpeed: true });
@@ -238,7 +238,7 @@ test("inactive fixed presets and fan curves can be saved without changing modes"
     server.requests.some((request) => request.kind === "dofixedspeed"),
   ).toBe(false);
   await expect(
-    page.getByRole("button", { name: "Switch to fixed mode" }),
+    page.getByRole("button", { name: "Fixed speed", exact: true }),
   ).toHaveAttribute("aria-pressed", "true");
   expect(server.errors).toEqual([]);
 });
@@ -257,9 +257,9 @@ test("unavailable hardware cannot be changed through disabled controls", async (
   await expect(page.getByLabel("Fixed fan speed percentage")).toBeDisabled();
   await expect(page.getByLabel("CPU temperature for row 1")).toBeDisabled();
   await expect(
-    page.getByRole("button", { name: "Switch to fixed mode" }),
+    page.getByRole("button", { name: "Fixed speed", exact: true }),
   ).toBeDisabled();
-  await expect(page.getByLabel("PL1 power limit in watts")).toHaveCount(0);
+  await expect(page.getByLabel("PL1 (W)")).toHaveCount(0);
   await expect(page.getByRole("checkbox", { name: "GPU Boost" })).toHaveCount(
     0,
   );
@@ -269,7 +269,7 @@ test("unavailable hardware cannot be changed through disabled controls", async (
     isGpuBoostAvailable: true,
   });
   await expect(page.getByLabel("CPU temperature for row 1")).toBeEnabled();
-  await expect(page.getByLabel("PL1 power limit in watts")).toBeVisible();
+  await expect(page.getByLabel("PL1 (W)")).toBeVisible();
   await expect(page.getByRole("checkbox", { name: "GPU Boost" })).toBeVisible();
   expect(server.requests).toEqual([]);
   expect(server.errors).toEqual([]);
@@ -321,6 +321,7 @@ test("fixed speed slider syncs with numeric input and curve previews track live 
   const numeric = page.getByLabel("Fixed fan speed percentage");
   await slider.fill("75");
   await expect(numeric).toHaveValue("75");
+  await expect(slider).toHaveAttribute("aria-valuetext", "75%");
 
   const fixedForm = page.getByRole("form", { name: "Fixed speed preset" });
   await fixedForm.getByRole("button", { name: "Apply" }).click();
@@ -353,11 +354,11 @@ test("disconnect preserves drafts and rejection guidance while requiring a fresh
 }) => {
   const server = await backend(page, {}, { stateOnReconnect: false });
   const temperature = page.getByLabel("CPU temperature for row 1");
-  const pl1 = page.getByLabel("PL1 power limit in watts");
-  const mode = page.getByRole("button", { name: "Switch to fixed mode" });
+  const pl1 = page.getByLabel("PL1 (W)");
+  const mode = page.getByRole("button", { name: "Fixed speed", exact: true });
   await temperature.fill("41.5");
   await pl1.fill("62");
-  await page.getByRole("button", { name: "Switch to fixed mode" }).click();
+  await mode.click();
   await expect.poll(() => server.requests.length).toBe(1);
   await page.clock.install();
   await server.connections[0]?.close({ code: 1012, reason: "Service restart" });
@@ -389,7 +390,8 @@ test("a replacement connection requires its own snapshot and ignores retired soc
 }) => {
   await trackBackendSockets(page);
   const server = await backend(page, {}, { stateOnReconnect: false });
-  await page.getByRole("button", { name: "Switch to fixed mode" }).click();
+  const mode = page.getByRole("button", { name: "Fixed speed", exact: true });
+  await mode.click();
   await expect.poll(() => server.requests.length).toBe(1);
   await page.clock.install();
   await page.evaluate(() => {
@@ -412,13 +414,9 @@ test("a replacement connection requires its own snapshot and ignores retired soc
   await expect.poll(() => server.connections.length).toBe(2);
   await expect(page.getByLabel("Fixed fan speed percentage")).toBeDisabled();
   server.send({ kind: "success", requestId: server.requests[0]?.requestId });
-  await expect(
-    page.getByRole("button", { name: "Switch to fixed mode" }),
-  ).toBeDisabled();
+  await expect(mode).toBeDisabled();
   server.push({});
-  await expect(
-    page.getByRole("button", { name: "Switch to fixed mode" }),
-  ).toBeEnabled();
+  await expect(mode).toBeEnabled();
   await page.evaluate(() => {
     const socket = (window as Window & { testBackendSockets?: WebSocket[] })
       .testBackendSockets?.[0];
@@ -435,9 +433,7 @@ test("a replacement connection requires its own snapshot and ignores retired soc
     socket.dispatchEvent(new CloseEvent("close", { code: 1000 }));
   });
   await page.clock.fastForward(10001);
-  await expect(
-    page.getByRole("button", { name: "Switch to fixed mode" }),
-  ).toBeEnabled();
+  await expect(mode).toBeEnabled();
   await expect(
     page.getByText("incompatible or invalid state", { exact: false }),
   ).toHaveCount(0);
@@ -462,7 +458,7 @@ test("transport backpressure rejects an unsent command immediately and allows a 
       get: () => 64 * 1024,
     });
   });
-  const mode = page.getByRole("button", { name: "Switch to fixed mode" });
+  const mode = page.getByRole("button", { name: "Fixed speed", exact: true });
   await mode.click();
   await expect(page.getByRole("alert")).toContainText("connection is busy");
   await expect(mode).toBeEnabled();
@@ -488,7 +484,7 @@ test("invalid state disables the UI and valid state restores it", async ({
   page,
 }) => {
   const server = await backend(page);
-  await page.getByRole("button", { name: "Switch to fixed mode" }).click();
+  await page.getByRole("button", { name: "Fixed speed", exact: true }).click();
   await expect.poll(() => server.requests.length).toBe(1);
   server.send({
     kind: "state",
@@ -522,23 +518,28 @@ test("invalid state disables the UI and valid state restores it", async ({
   expect(server.errors).toEqual([]);
 });
 
-test("mobile UI and expanded raw controls fit the viewport", async ({
+test("mobile and tablet viewports fit without horizontal overflow", async ({
   page,
 }, testInfo) => {
-  await page.setViewportSize({ width: 320, height: 900 });
   const server = await backend(page);
-  await page.getByRole("button", { name: /Raw UI/ }).click();
+  await page.getByRole("button", { name: "Advanced diagnostics" }).click();
   await expect(page.getByLabel("WMI method name")).toBeVisible();
-  expect(
-    await page.evaluate(() => document.documentElement.scrollWidth),
-  ).toBeLessThanOrEqual(320);
-  await expect
-    .poll(() =>
-      page
-        .locator("#root > div")
-        .evaluate((element) => element.scrollWidth - element.clientWidth),
-    )
-    .toBeLessThanOrEqual(0);
+
+  for (const width of [320, 560, 768, 840]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+    await expect
+      .poll(() =>
+        page
+          .locator("#root > div")
+          .evaluate((element) => element.scrollWidth - element.clientWidth),
+      )
+      .toBeLessThanOrEqual(0);
+  }
+
+  await page.setViewportSize({ width: 320, height: 900 });
   await page.getByRole("radio", { name: "Set", exact: true }).check();
   await page.getByLabel("WMI method name").selectOption("SetLightBar");
   await expect
@@ -568,11 +569,12 @@ test("mobile UI and expanded raw controls fit the viewport", async ({
   expect(server.errors).toEqual([]);
 });
 
-test("raw diagnostics preserve large results and cannot bypass managed fan state", async ({
+test("raw diagnostics preserve large results, filter methods, and cannot bypass managed fan state", async ({
   page,
 }) => {
   const server = await backend(page);
-  await page.getByRole("button", { name: /Raw UI/ }).click();
+  await page.getByRole("button", { name: "Advanced diagnostics" }).click();
+  await page.getByLabel("Filter methods").fill("DeepFan");
   await page.getByLabel("WMI method name").selectOption("GetDeepFan");
   await page.getByRole("button", { name: "Run", exact: true }).click();
   await expect.poll(() => server.requests.length).toBe(1);
@@ -584,7 +586,11 @@ test("raw diagnostics preserve large results and cannot bypass managed fan state
   await expect(page.getByLabel("WMI command output")).toHaveValue(
     /1208925819614629174706175 \(0xffffffffffffffffffff\)/,
   );
+  await page.getByLabel("Filter methods").fill("");
   await page.getByRole("radio", { name: "Set", exact: true }).check();
+  await expect(
+    page.getByText(/Caution: Set commands write directly to laptop firmware/),
+  ).toBeVisible();
   await page.getByLabel("WMI method name").selectOption("SetFixedFanSpeed");
   await expect(
     page.getByRole("button", { name: "Run", exact: true }),
@@ -611,18 +617,16 @@ test("stale telemetry is marked until fresh data arrives and restart guidance pe
     sensorFailure: false,
   };
   server.send({ kind: "fancontrolactivity", data: activity });
-  await expect(
-    page.getByLabel("Fan control status", { exact: true }),
-  ).toContainText("52°C");
+  const status = page.getByLabel("Fan control status", { exact: true });
+  await expect(status).toContainText("52°C");
+  await expect(status).toContainText("Ramping up toward target");
   await page.clock.fastForward(10001);
   await expect(
     page.getByText(
       "Telemetry is stale. The backend has not sent readings for 10 seconds.",
     ),
   ).toBeVisible();
-  await expect(
-    page.getByLabel("Fan control status", { exact: true }),
-  ).toContainText("Stale (10s)");
+  await expect(status).toContainText("Stale (10s)");
   await page.clock.fastForward(2000);
   await expect(
     page.getByRole("alert").filter({
@@ -630,16 +634,12 @@ test("stale telemetry is marked until fresh data arrives and restart guidance pe
         "Telemetry is stale. The backend has not sent readings for 10 seconds.",
     }),
   ).toBeVisible();
-  await expect(
-    page.getByLabel("Fan control status", { exact: true }),
-  ).toContainText("Stale (12s)");
+  await expect(status).toContainText("Stale (12s)");
   server.send({
     kind: "fancontrolactivity",
     data: { ...activity, avgCPUTemp: 53 },
   });
-  await expect(
-    page.getByLabel("Fan control status", { exact: true }),
-  ).toContainText("53°C");
+  await expect(status).toContainText("53°C");
   server.push({ restartRequired: true, isCpuTuningAvailable: false });
   await expect(
     page.getByText(
@@ -647,7 +647,7 @@ test("stale telemetry is marked until fresh data arrives and restart guidance pe
     ),
   ).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "Switch to fixed mode" }),
+    page.getByRole("button", { name: "Fixed speed", exact: true }),
   ).toBeEnabled();
   expect(server.errors).toEqual([]);
 });
@@ -661,7 +661,7 @@ test("a missing initial activity stream expires despite settings broadcasts and 
   await expect(status).toContainText("Waiting for readings");
   await page.clock.fastForward(9000);
   server.push({ pl1: 45 });
-  await expect(page.getByLabel("PL1 power limit in watts")).toHaveValue("45");
+  await expect(page.getByLabel("PL1 (W)")).toHaveValue("45");
   await page.clock.fastForward(1001);
   await expect(status).toContainText("Telemetry is stale");
 
@@ -698,7 +698,7 @@ test("a missing initial activity stream expires despite settings broadcasts and 
   await page.clock.fastForward(9000);
   server.push({ pl1: 48 });
   server.connections.at(-1)?.send("pong");
-  await expect(page.getByLabel("PL1 power limit in watts")).toHaveValue("48");
+  await expect(page.getByLabel("PL1 (W)")).toHaveValue("48");
   await expect(status).not.toContainText("Telemetry is stale");
   server.send({
     kind: "state",
@@ -716,7 +716,7 @@ test("updates to another field in a form preserve independent drafts", async ({
   page,
 }) => {
   const server = await backend(page);
-  const pl1 = page.getByLabel("PL1 power limit in watts");
+  const pl1 = page.getByLabel("PL1 (W)");
   const cpuTemperature = page.getByLabel("CPU temperature for row 1");
   await pl1.fill("62");
   await cpuTemperature.fill("41.5");
@@ -728,7 +728,7 @@ test("updates to another field in a form preserve independent drafts", async ({
     ],
   });
   await expect(pl1).toHaveValue("62");
-  await expect(page.getByLabel("PL2 power limit in watts")).toHaveValue("120");
+  await expect(page.getByLabel("PL2 (W)")).toHaveValue("120");
   await expect(cpuTemperature).toHaveValue("41.5");
   await expect(page.getByLabel("GPU temperature for row 1")).toHaveValue("45");
   expect(server.requests).toEqual([]);
@@ -813,7 +813,7 @@ test("a server without request correlation is rejected before writes are enabled
   await expect(page.getByLabel("Fixed fan speed percentage")).toBeDisabled();
   server.push({ protocolVersion: "1.1" });
   await expect(
-    page.getByRole("button", { name: "Switch to fixed mode", exact: true }),
+    page.getByRole("button", { name: "Fixed speed", exact: true }),
   ).toBeEnabled();
   expect(server.requests).toEqual([]);
   expect(server.errors).toEqual([]);
@@ -848,11 +848,11 @@ test("unknown GPU capability cannot advertise or enable GPU boost writes", async
     0,
   );
   await page
-    .getByRole("button", { name: "Toggle Raw UI", exact: true })
+    .getByRole("button", { name: "Advanced diagnostics", exact: true })
     .click();
   await page.getByRole("radio", { name: "Set", exact: true }).check();
   await page.getByLabel("WMI method name").selectOption("SetAIBoostStatus");
-  await page.getByLabel("Argument Data", { exact: true }).fill("1");
+  await page.getByLabel("Data (uint8)", { exact: true }).fill("1");
   await expect(
     page.getByRole("button", { name: "Run", exact: true }),
   ).toBeDisabled();
@@ -866,12 +866,12 @@ test("unknown GPU capability cannot advertise or enable GPU boost writes", async
   await expect(
     page.getByRole("button", { name: "Run", exact: true }),
   ).toBeEnabled();
-  await page.getByLabel("Argument Data", { exact: true }).fill("2");
+  await page.getByLabel("Data (uint8)", { exact: true }).fill("2");
   await expect(
     page.getByRole("button", { name: "Run", exact: true }),
   ).toBeDisabled();
   await expect(
-    page.getByLabel("Argument Data", { exact: true }),
+    page.getByLabel("Data (uint8)", { exact: true }),
   ).toHaveAttribute("max", "1");
   expect(server.requests).toEqual([]);
   expect(server.errors).toEqual([]);
@@ -890,18 +890,19 @@ test("keyboard submissions restore focus after confirmation without stealing foc
   await expect.poll(() => server.requests.length).toBe(1);
   server.push({ fixedPercentage: 61 });
   server.send({ kind: "success", requestId: server.requests[0]?.requestId });
-  await expect(apply).toBeEnabled();
-  await expect(apply).toBeFocused();
+  await expect(fixed).toBeEnabled();
+  await expect(fixed).toBeFocused();
+  await expect(apply).toBeDisabled();
 
   // Completing a separate operation must respect a user's new focus target.
   await fixed.fill("62");
   await fixed.press("Enter");
   await expect.poll(() => server.requests.length).toBe(2);
-  const pl1 = page.getByLabel("PL1 power limit in watts");
+  const pl1 = page.getByLabel("PL1 (W)");
   await pl1.focus();
   server.push({ fixedPercentage: 62 });
   server.send({ kind: "success", requestId: server.requests[1]?.requestId });
-  await expect(apply).toBeEnabled();
+  await expect(fixed).toBeEnabled();
   await expect(pl1).toBeFocused();
 
   // Tuning submits from its input and must also keep its keyboard position
@@ -930,7 +931,7 @@ test("keyboard submissions restore focus after confirmation without stealing foc
   await expect.poll(() => server.requests.length).toBe(5);
   server.push({ fixedPercentage: 63 });
   server.send({ kind: "success", requestId: server.requests[3]?.requestId });
-  await expect(apply).toBeEnabled();
+  await expect(fixed).toBeEnabled();
   await expect(page.locator("body")).toBeFocused();
   server.send({ kind: "success", requestId: server.requests[4]?.requestId });
   await expect(pl1).toBeEnabled();
@@ -942,8 +943,11 @@ test("keyboard mode changes retain focus after success or error without resendin
   page,
 }) => {
   const server = await backend(page);
-  const fixedMode = page.getByRole("button", { name: "Switch to fixed mode" });
-  const autoMode = page.getByRole("button", { name: "Switch to auto mode" });
+  const fixedMode = page.getByRole("button", {
+    name: "Fixed speed",
+    exact: true,
+  });
+  const autoMode = page.getByRole("button", { name: "Automatic", exact: true });
   await fixedMode.focus();
   await page.keyboard.press("Enter");
   await expect.poll(() => server.requests.length).toBe(1);
@@ -999,7 +1003,7 @@ test("fan curve add-row controls disable at sixteen rows and re-enable after rem
   expect(server.errors).toEqual([]);
 });
 
-test("critical temperature override is explained in the status panel", async ({
+test("critical temperature override latches across 95°C to <90°C hysteresis in the status panel", async ({
   page,
 }) => {
   const server = await backend(page, {
@@ -1020,6 +1024,41 @@ test("critical temperature override is explained in the status panel", async ({
     page.getByText(
       "Critical temperature reached (≥95°C). Fans are commanded to 100% emergency speed.",
     ),
+  ).toBeVisible();
+
+  // Stays latched while between 90°C and 94.9°C.
+  server.send({
+    kind: "fancontrolactivity",
+    data: {
+      appliedSpeed: 100,
+      avgCPUTemp: 92,
+      avgGPUTemp: 70,
+      target: 100,
+      sensorFailure: false,
+    },
+  });
+  await expect(
+    page.getByText(
+      "Critical thermal override active until temperatures drop below 90°C. Fans remain at 100% emergency speed.",
+    ),
+  ).toBeVisible();
+
+  // Releases below 90°C and shows ramping down cue when applied > target.
+  server.send({
+    kind: "fancontrolactivity",
+    data: {
+      appliedSpeed: 100,
+      avgCPUTemp: 88,
+      avgGPUTemp: 70,
+      target: 40,
+      sensorFailure: false,
+    },
+  });
+  await expect(
+    page.getByText(/Critical (temperature|thermal override)/),
+  ).toHaveCount(0);
+  await expect(
+    page.getByText(/Ramping down toward target \(cool-down waits ~60s\)/),
   ).toBeVisible();
   expect(server.errors).toEqual([]);
 });
@@ -1124,7 +1163,9 @@ test("reloading fan curves discards unsaved edits", async ({ page }) => {
   expect(server.errors).toEqual([]);
 });
 
-test("cpu tuning helper states the exact power limits", async ({ page }) => {
+test("cpu tuning helper states the exact power limits and focuses invalid inputs on submit", async ({
+  page,
+}) => {
   const server = await backend(page);
   await expect(
     page.getByText(
@@ -1132,14 +1173,91 @@ test("cpu tuning helper states the exact power limits", async ({ page }) => {
     ),
   ).toBeVisible();
   const tuning = page.getByRole("region", { name: "CPU power limits" });
-  await tuning.getByLabel("PL1 power limit in watts").fill("100");
-  await tuning.getByLabel("PL2 power limit in watts").fill("80");
+  const pl1 = tuning.getByLabel("PL1 (W)");
+  const pl2 = tuning.getByLabel("PL2 (W)");
+  await pl1.fill("100");
+  await pl2.fill("80");
+  await expect(tuning.getByText("Unsaved")).toBeVisible();
   await tuning.getByRole("button", { name: "Apply" }).click();
+  await expect(pl1).toBeFocused();
   await expect(
-    page.getByText(
+    tuning.getByText(
       "PL1 must be a whole number from 15 to 115 watts and PL2 from 15 to 150 watts, with PL1 no higher than PL2.",
     ),
   ).toBeVisible();
+  await tuning.getByRole("button", { name: "Reset" }).click();
+  await expect(pl1).toHaveValue("37");
+  await expect(pl2).toHaveValue("106");
   expect(server.requests).toEqual([]);
+  expect(server.errors).toEqual([]);
+});
+
+test("invalid curve and fixed-speed drafts show inline validation and focus invalid inputs on submit", async ({
+  page,
+}) => {
+  const server = await backend(page);
+  const curves = page.getByRole("form", { name: "Automatic fan curves" });
+  const cpuTempRow2 = page.getByLabel("CPU temperature for row 2");
+  await cpuTempRow2.fill("35");
+  await expect(cpuTempRow2).toHaveAttribute("aria-invalid", "true");
+  await expect(
+    curves.getByText(/Row 2: temperature must be higher than the previous row/),
+  ).toBeVisible();
+  await expect(
+    curves.getByText(/Draft points are incomplete or out of order/),
+  ).toBeVisible();
+  await curves.getByRole("button", { name: "Apply" }).click();
+  await expect(cpuTempRow2).toBeFocused();
+  await curves.getByRole("button", { name: "Reload" }).click();
+  await expect(cpuTempRow2).toHaveValue("83");
+
+  const fixedForm = page.getByRole("form", { name: "Fixed speed preset" });
+  const fixedInput = page.getByLabel("Fixed fan speed percentage");
+  const fixedSlider = page.getByLabel("Fixed fan speed slider");
+  await fixedInput.fill("");
+  await expect(fixedSlider).toHaveValue("50");
+  await expect(fixedInput).toHaveAttribute("aria-invalid", "true");
+  await expect(fixedForm.getByText("Unsaved")).toBeVisible();
+  await fixedForm.getByRole("button", { name: "Apply" }).click();
+  await expect(fixedInput).toBeFocused();
+
+  await fixedInput.fill("0");
+  await expect(
+    fixedForm.getByText(/0% stops both fans until the 95°C emergency override/),
+  ).toBeVisible();
+  await fixedForm.getByRole("button", { name: "75%", exact: true }).click();
+  await expect(fixedInput).toHaveValue("75");
+  await fixedForm.getByRole("button", { name: "Reset" }).click();
+  await expect(fixedInput).toHaveValue("50");
+  await expect(fixedForm.getByRole("button", { name: "Apply" })).toBeDisabled();
+  expect(server.requests).toEqual([]);
+  expect(server.errors).toEqual([]);
+});
+
+test("GPU Boost toggle sends a minimal SetAIBoostStatus payload and updates status", async ({
+  page,
+}) => {
+  const server = await backend(page);
+  const toggle = page.getByRole("checkbox", { name: "GPU Boost" });
+  const region = page.getByRole("region", { name: "GPU boost settings" });
+  await expect(toggle).toBeChecked();
+  await expect(region).toContainText("Enabled by the server.");
+
+  await toggle.click();
+  await expect.poll(() => server.requests.length).toBe(1);
+  expect(server.requests[0]).toEqual({
+    kind: "set",
+    methodName: "SetAIBoostStatus",
+    data: { Data: 0 },
+    requestId: expect.any(String),
+  });
+  await expect(toggle).toBeDisabled();
+  await expect(region).toContainText("Confirming change…");
+
+  server.push({ gpuBoost: false });
+  server.send({ kind: "success", requestId: server.requests[0]?.requestId });
+  await expect(toggle).toBeEnabled();
+  await expect(toggle).not.toBeChecked();
+  await expect(region).toContainText("Disabled by the server.");
   expect(server.errors).toEqual([]);
 });

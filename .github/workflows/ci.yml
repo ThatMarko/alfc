@@ -65,8 +65,17 @@ jobs:
       - name: Verify documentation links and anchors
         run: bun run check:docs
 
+      - name: Verify AUR packaging shell syntax
+        run: |
+          bash -n aur/PKGBUILD
+          bash -n aur/alfc.install
+          sh -n aur/alfc-package-stop
+
       - name: Verify per-user Plasma installation and removal
         run: python3 plasmoid/test_install.py
+
+      - name: Verify per-user Omarchy installation and removal
+        run: python3 omarchy/test_install.py
 
       - name: Verify native WMI output packing
         run: |

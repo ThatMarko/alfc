@@ -28,7 +28,13 @@ export function createHttpHandler({
     if (!isAllowedHost(request.headers.get("host"))) {
       return new Response("Forbidden", { status: 403 });
     }
-    const webSocketResponse = handleWebSocketRequest(request, server, isDev);
+    const { pathname } = new URL(request.url);
+    const webSocketResponse = handleWebSocketRequest(
+      request,
+      server,
+      isDev,
+      pathname,
+    );
     if (webSocketResponse !== null) return webSocketResponse;
     if (request.method !== "GET" && request.method !== "HEAD") {
       return new Response("Method Not Allowed", {
@@ -38,7 +44,7 @@ export function createHttpHandler({
     }
     return isDev
       ? new Response("Nothing to see here.")
-      : serveFrontendAsset(frontendDir, new URL(request.url).pathname);
+      : serveFrontendAsset(frontendDir, pathname);
   };
 }
 
@@ -48,8 +54,8 @@ export function handleWebSocketRequest(
   request: Request,
   server: Pick<Bun.Server<undefined>, "upgrade">,
   isDev = false,
+  pathname = new URL(request.url).pathname,
 ): Response | null | undefined {
-  const pathname = new URL(request.url).pathname;
   if (pathname !== "/ws" && pathname !== "/ws/") return null;
   if (request.method !== "GET") {
     return new Response("Method Not Allowed", {
@@ -69,6 +75,14 @@ export function handleWebSocketRequest(
 export function isAllowedHost(host: string | null): boolean {
   // Browsers always send Host; a missing header means a non-browser client.
   if (host === null) return true;
+  if (
+    host.includes("/") ||
+    host.includes("?") ||
+    host.includes("#") ||
+    host.includes("\\")
+  ) {
+    return false;
+  }
 
   let parsed: URL;
   try {
@@ -80,12 +94,15 @@ export function isAllowedHost(host: string | null): boolean {
   // Only the hostname matters here: a request addressed to another host
   // (DNS rebinding: a hostile name resolving to 127.0.0.1) must not
   // receive the dashboard or a WebSocket upgrade. The port is the
-  // listener's own port, which tests may override. Userinfo in Host is
-  // never legitimate (browsers strip it), so reject it like the Origin
+  // listener's own port, which tests may override. Userinfo and path/query/hash
+  // suffixes in Host are never legitimate, so reject them like the Origin
   // check does.
   return (
     parsed.username === "" &&
     parsed.password === "" &&
+    parsed.pathname === "/" &&
+    parsed.search === "" &&
+    parsed.hash === "" &&
     LOCALHOST_HOSTNAMES.has(parsed.hostname)
   );
 }
@@ -208,6 +225,23 @@ export async function serveFrontendAsset(
   // A permitted link may change the target's extension. Keep MIME inference
   // based on the requested asset name while opening the checked real path.
   const file = Bun.file(filePath, { type: Bun.file(resolved.filePath).type });
-  if (await file.exists()) return new Response(file);
+  if (await file.exists()) {
+    const headers: Record<string, string> = {
+      "X-Frame-Options": "DENY",
+      "Content-Security-Policy": "frame-ancestors 'none'",
+      "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "no-referrer",
+    };
+    if (file.type) {
+      headers["Content-Type"] = file.type;
+    }
+    if (
+      resolved.filePath.toLowerCase().endsWith(".html") ||
+      file.type.toLowerCase().startsWith("text/html")
+    ) {
+      headers["Cache-Control"] = "no-cache";
+    }
+    return new Response(file, { headers });
+  }
   return new Response("Not Found", { status: 404 });
 }

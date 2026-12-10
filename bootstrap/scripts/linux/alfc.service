@@ -1,13 +1,15 @@
 [Unit]
 Description=Aorus Laptop Fan Control
-After=network.target systemd-modules-load.service
+After=local-fs.target systemd-modules-load.service
+StartLimitIntervalSec=60s
+StartLimitBurst=5
 
 [Service]
-Type=simple
+Type=exec
 WorkingDirectory=@@INSTALL_DIR@@
 ExecStart=@@INSTALL_DIR@@/alfc
 Environment=NODE_ENV=production
-Restart=always
+Restart=on-failure
 RestartSec=5
 TimeoutStopSec=15s
 StandardOutput=journal
@@ -18,7 +20,22 @@ ProtectHome=true
 ProtectSystem=strict
 ReadWritePaths=-/proc/acpi/call @@INSTALL_DIR@@ -/sys/devices/virtual/powercap
 PrivateTmp=true
+PrivateDevices=true
 NoNewPrivileges=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+SystemCallArchitectures=native
+ReadOnlyPaths=-/proc/sys
+InaccessiblePaths=-/proc/kcore -/proc/kallsyms
+CapabilityBoundingSet=~CAP_SYS_ADMIN CAP_SYS_MODULE CAP_SYS_PTRACE CAP_SYS_BOOT CAP_SYS_TIME CAP_NET_ADMIN CAP_NET_RAW
 
 [Install]
 WantedBy=multi-user.target

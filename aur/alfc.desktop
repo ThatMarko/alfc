@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=ALFC
+GenericName=Laptop Fan Control
+Comment=Open the local Aorus Laptop Fan Control dashboard
+Exec=xdg-open http://127.0.0.1:5522/
+Icon=computer-laptop
+Terminal=false
+Categories=System;Monitor;

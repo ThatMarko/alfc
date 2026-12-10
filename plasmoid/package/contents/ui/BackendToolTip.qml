@@ -9,6 +9,8 @@ QtObject {
     id: root
 
     required property var backend
+    property bool active: true
+    property string configurationError: ""
 
     readonly property bool connected: backend != null && backend.isConnected
     readonly property bool connecting: backend != null && backend.isConnecting
@@ -33,6 +35,14 @@ QtObject {
     readonly property var activity: hasFreshActivity ? backend.latestActivity : null
 
     readonly property string text: {
+        if (!root.active) {
+            return ""
+        }
+
+        if (root.configurationError.length > 0) {
+            return root.configurationError
+        }
+
         if (root.connecting) {
             return i18n("Connecting")
         }

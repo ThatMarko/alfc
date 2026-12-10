@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import path from "node:path";
 import type { Args } from "../../../common/types";
 import { isCompiledBinary } from "../../utils/consts";
 import type {
@@ -5,6 +7,11 @@ import type {
   HardwareRequest,
   HardwareResponse,
 } from "./hardware-protocol";
+
+const cpuocDllPath = path.join(
+  isCompiledBinary ? path.dirname(process.execPath) : import.meta.dirname,
+  "CPUOC.dll",
+);
 
 type ChannelName = "wmi" | "cpuoc";
 type FailureListener = (channel: ChannelName, error: Error) => void;
@@ -66,10 +73,17 @@ class HardwareChannel {
     if (this.closed)
       throw new Error(`Windows ${this.name} hardware services are closed`);
     if (!this.worker) {
+      if (this.name === "cpuoc" && !existsSync(cpuocDllPath)) {
+        throw new Error(
+          `CPUOC.dll not found at ${cpuocDllPath}. CPU tuning is unavailable.`,
+        );
+      }
       const workerPath = isCompiledBinary
         ? "./native/windows/hardware.worker.js"
         : "./hardware.worker.ts";
-      this.worker = new Worker(new URL(workerPath, import.meta.url).href);
+      this.worker = new Worker(new URL(workerPath, import.meta.url).href, {
+        smol: true,
+      });
       this.worker.onmessage = (event: MessageEvent<HardwareResponse>) => {
         const response = event.data;
         const request = this.pending.get(response.id);

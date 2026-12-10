@@ -269,11 +269,13 @@ Item {
             backend.reconnect()
             tryCompare(fixture, "subscriptions", 2, 4000)
             verify(!backend.ready)
+            compare(backend.reconnectDelay, 2000)
             backend.openedAt -= backend.snapshotTimeout + 1
             backend.tick()
             fixture.autoState = true
-            tryCompare(fixture, "subscriptions", 3, 4000)
-            verify(backend.ready)
+            tryCompare(fixture, "subscriptions", 3, 5000)
+            tryCompare(backend, "ready", true, 4000)
+            compare(backend.reconnectDelay, 1000)
         }
         function test_silentHandshakeReconnectsAndRecovers_data() {
             return [{ tag: "deadline", clockJump: false }, { tag: "clock-jump", clockJump: true }]
@@ -284,20 +286,24 @@ Item {
             // Exercise repeated attempts against the real silent TCP peer,
             // rather than returning to a valid endpoint after one timeout.
             // Qt 6.12 can retain Connecting across the second activation.
+            const expectedDelays = [2000, 4000]
             for (let attempt = 0; attempt < 2; attempt++) {
-                tryCompare(backend, "reconnectPending", false, 2000)
+                tryCompare(backend, "reconnectPending", false, 4000)
                 verify(!backend.ready)
                 verify(backend.connectingAt > 0)
                 verify(backend.previousTick > 0)
+                compare(backend.reconnectDelay, expectedDelays[attempt])
                 if (data.clockJump) {
                     backend.previousTick = Date.now() + 1000
                     backend.tick()
                 }
                 tryCompare(backend, "reconnectPending", true, 2000)
+                compare(backend.reconnectDelay, expectedDelays[attempt])
             }
             backend.serverUrl = fixture.endpoint()
             tryCompare(backend, "ready", true, 4000)
             compare(backend.status, "waiting")
+            compare(backend.reconnectDelay, 1000)
         }
         function test_twoClientsAndDestruction() {
             extra = createTemporaryObject(backendComponent, fixture, { serverUrl: fixture.endpoint() })
@@ -403,6 +409,135 @@ Item {
                 hideTooltip: function(_target) {}, showTooltip: function(_target, _text) {} }
             compare(extra.implicitWidth, 28)
             compare(extra.implicitHeight, 28)
+        }
+
+        function test_widgetDeferredConnectTooltipHoveredAndUrgentStyling() {
+            let shown = []
+            let hidden = []
+            let events = []
+            // Models upstream Omarchy Bar.qml targetTooltipHovered(target).
+            function targetTooltipHovered(target) {
+                return target !== null && target.tooltipHovered === true
+            }
+            const mockBar = {
+                vertical: false,
+                barSize: 48,
+                foreground: "#ffffff",
+                urgent: "#ff4444",
+                fontFamily: "monospace",
+                showTooltip: function(target, text) {
+                    if (!targetTooltipHovered(target)) return
+                    shown.push({ target: target, text: text })
+                    events.push("show")
+                },
+                hideTooltip: function(target) {
+                    hidden.push(target)
+                    events.push("hide")
+                }
+            }
+
+            const beforeConnections = fixture.connections
+            const widget = createTemporaryObject(widgetComponent, fixture, {
+                x: 20, y: 20, width: 200, height: 48,
+                bar: mockBar,
+                settings: { serverUrl: "ws://invalid.example:5522/ws" },
+                openUrl: function(url) {
+                    events.push("launch:" + url)
+                    tests.launched = tests.launched.concat([url])
+                    return true
+                }
+            })
+            verify(widget !== null)
+            tests.extra = widget
+
+            // Initial WebSocket connect is deferred via Qt.callLater so Bar.qml's
+            // settings injection takes effect before opening the first socket.
+            compare(widget.ready, false)
+            compare(fixture.connections, beforeConnections)
+            widget.connection.serverUrl = fixture.endpoint()
+            tryCompare(widget, "ready", true)
+            tryCompare(widget.connection, "ready", true)
+            tryCompare(fixture, "connections", beforeConnections + 1)
+
+            const label = findChild(widget, "statusLabel")
+            verify(label !== null)
+            // Scaled barSize=48 raises pixelSize cleanly above the old 14px cap.
+            compare(label.font.pixelSize, 22)
+
+            // Normal online telemetry uses bar.foreground.
+            fixture.push(fixture.lastPeer(), "fancontrolactivity", fixture.activity())
+            tryCompare(widget.connection, "status", "online")
+            compare(widget.isUrgent, false)
+            compare(label.color, Qt.color("#ffffff"))
+
+            // Hover triggers tooltipHovered and showTooltip via Bar.qml contract.
+            compare(widget.tooltipHovered, false)
+            mouseMove(widget, widget.width / 2, widget.height / 2)
+            tryCompare(widget, "tooltipHovered", true)
+            verify(targetTooltipHovered(widget))
+            verify(shown.length >= 1)
+            compare(shown[shown.length - 1].text, widget.tooltipText)
+
+            // Critical temperature (>= 95°C) switches to bar.urgent and updates hovered tooltip.
+            const shownBeforeCritical = shown.length
+            fixture.push(fixture.lastPeer(), "fancontrolactivity", {
+                avgCPUTemp: 96, avgGPUTemp: 70, appliedSpeed: 100, target: 100
+            })
+            tryCompare(widget, "isUrgent", true)
+            compare(label.color, Qt.color("#ff4444"))
+            verify(shown.length > shownBeforeCritical)
+            verify(shown[shown.length - 1].text.indexOf("Critical temperature") >= 0)
+
+            // Hiding the widget clears tooltipHovered and invokes hideTooltip.
+            const hiddenBeforeHide = hidden.length
+            widget.visible = false
+            compare(widget.tooltipHovered, false)
+            verify(!targetTooltipHovered(widget))
+            verify(hidden.length > hiddenBeforeHide)
+
+            // Re-showing, hovering, and clicking hides the tooltip before launching.
+            widget.visible = true
+            mouseMove(widget, widget.width / 2, widget.height / 2)
+            tryCompare(widget, "tooltipHovered", true)
+            const eventsBeforeClick = events.length
+            mouseClick(widget, widget.width / 2, widget.height / 2)
+            const clickEvents = events.slice(eventsBeforeClick)
+            const hideIdx = clickEvents.indexOf("hide")
+            const launchIdx = clickEvents.indexOf("launch:http://127.0.0.1:5522/")
+            verify(hideIdx >= 0)
+            verify(launchIdx > hideIdx)
+
+            // Verify remaining urgent states: sensors, restart, protocol, configuration.
+            fixture.push(fixture.lastPeer(), "fancontrolactivity", {
+                avgCPUTemp: 60, avgGPUTemp: 55, appliedSpeed: 40, target: 40, sensorFailure: true
+            })
+            tryCompare(widget.connection, "status", "sensors")
+            compare(widget.isUrgent, true)
+            compare(label.color, Qt.color("#ff4444"))
+
+            const restartState = fixture.snapshot()
+            restartState.restartRequired = true
+            fixture.push(fixture.lastPeer(), "state", restartState)
+            tryCompare(widget.connection, "status", "restart")
+            compare(widget.isUrgent, true)
+            compare(label.color, Qt.color("#ff4444"))
+
+            fixture.push(fixture.lastPeer(), "state", { protocolVersion: "2.0" })
+            tryCompare(widget.connection, "status", "protocol")
+            compare(widget.isUrgent, true)
+            compare(label.color, Qt.color("#ff4444"))
+
+            // Fallback to bar.foreground when bar.urgent is absent.
+            widget.bar = { vertical: false, barSize: 28, foreground: "#cccccc", fontFamily: "monospace",
+                hideTooltip: function(_target) {}, showTooltip: function(_target, _text) {} }
+            compare(label.color, Qt.color("#cccccc"))
+
+            // Configuration error is urgent when bar.urgent is defined.
+            widget.bar = mockBar
+            widget.connection.serverUrl = "ws://example.com:5522/ws"
+            tryCompare(widget.connection, "status", "configuration")
+            compare(widget.isUrgent, true)
+            compare(label.color, Qt.color("#ff4444"))
         }
     }
 }

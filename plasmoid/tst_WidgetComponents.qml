@@ -1,5 +1,7 @@
 import QtQuick
+import QtQuick.Layouts
 import QtTest
+import QtWebSockets
 
 Item {
     id: fixture
@@ -8,6 +10,18 @@ Item {
     property var full: null
     property var shell: null
     property var compact: null
+    property var mainPeer: null
+
+    WebSocketServer {
+        id: mainWsServer
+        host: "127.0.0.1"
+        port: 0
+        listen: false
+        accept: true
+        onClientConnected: function (webSocket) {
+            fixture.mainPeer = webSocket
+        }
+    }
 
     QtObject {
         id: backend
@@ -93,6 +107,15 @@ Item {
             // component Connections, loaders and feedback timers each case.
             fixture.full = null
             fixture.compact = null
+            fixture.mainPeer = null
+            mainWsServer.listen = false
+            if (fixture.shell !== null) {
+                fixture.shell.api.reset()
+                fixture.shell.api.configuration.serverUrl = ""
+                fixture.shell.api.configuration.webUiUrl = ""
+                fixture.shell.api.configuration.warningTemp = 90
+                fixture.shell.api.configuration.compactShowIcon = false
+            }
         }
 
         function test_pendingOperationsAreIndependentAndCorrelated() {
@@ -411,6 +434,255 @@ Item {
             verify(reloaded.compactShowIcon)
             compare(findChild(config, "serverUrlField").Accessible.name, "Server URL")
             compare(findChild(config, "webUiUrlField").Accessible.name, "Web interface URL")
+        }
+
+        function test_configGeneralInvalidUrlGuardAndSettingsError() {
+            const config = component("ConfigGeneral", {width: 500})
+            const serverField = findChild(config, "serverUrlField")
+            const webField = findChild(config, "webUiUrlField")
+            verify(serverField !== null)
+            verify(webField !== null)
+
+            serverField.text = "ws://[::1]:5522/ws/"
+            verify(config.serverUrlValid)
+            compare(config.cfg_serverUrl, "ws://[::1]:5522/ws/")
+
+            serverField.text = "http://invalid-host"
+            verify(!config.serverUrlValid)
+            compare(serverField.text, "http://invalid-host")
+            compare(config.cfg_serverUrl, "ws://[::1]:5522/ws/")
+
+            webField.text = "http://localhost:3000"
+            verify(config.webUiUrlValid)
+            compare(config.cfg_webUiUrl, "http://localhost:3000")
+
+            webField.text = "javascript:alert(1)"
+            verify(!config.webUiUrlValid)
+            compare(webField.text, "javascript:alert(1)")
+            compare(config.cfg_webUiUrl, "http://localhost:3000")
+
+            const settings = component("WidgetSettings", {})
+            fixture.shell.api.configuration.serverUrl = "http://bad"
+            verify(!settings.serverUrlValid)
+            compare(settings.serverUrl, "")
+            verify(settings.configurationError.length > 0)
+
+            fixture.full.configurationError = settings.configurationError
+            const placeholder = findChild(fixture.full, "statusPlaceholder")
+            verify(placeholder !== null && placeholder.visible)
+            compare(placeholder.helpfulAction.text, "Configure Widget")
+        }
+
+        function test_compactPanelClickToCloseAndAdaptiveLayout() {
+            const item = makeCompact()
+            waitForRendering(item)
+            const plasmoidItem = item.plasmoidItem
+            verify(!plasmoidItem.expanded)
+
+            mouseClick(item, item.width / 2, item.height / 2, Qt.LeftButton)
+            verify(plasmoidItem.expanded)
+
+            // Simulate Plasma closing the popup on window deactivation between
+            // press and release; clicking the panel button must keep it closed.
+            mousePress(item, item.width / 2, item.height / 2, Qt.LeftButton)
+            plasmoidItem.expanded = false
+            mouseRelease(item, item.width / 2, item.height / 2, Qt.LeftButton)
+            verify(!plasmoidItem.expanded)
+
+            item.width = 260
+            item.height = 28
+            waitForRendering(item)
+            const horizontal = findChild(item, "compactHorizontalContent")
+            verify(horizontal !== null)
+            verify(horizontal.singleLine)
+
+            item.height = 64
+            waitForRendering(item)
+            verify(!horizontal.singleLine)
+
+            item.iconOnly = true
+            compare(item.Layout.maximumWidth, Infinity)
+            compare(item.Layout.maximumHeight, Infinity)
+
+            item.forceActiveFocus()
+            const focusIndicator = findChild(item, "compactFocusIndicator")
+            verify(focusIndicator !== null && focusIndicator.visible)
+        }
+
+        function test_mainPlacementsAndRepresentationSwitching() {
+            // Invalid URL keeps BackendConnection idle during placement checks.
+            fixture.shell.api.configuration.serverUrl = "http://idle-for-placement-test"
+            const mainItem = component("main", {})
+            verify(mainItem.width > 0)
+            verify(mainItem.height > 0)
+            compare(mainItem.toolTipTextFormat, Text.PlainText)
+
+            // Desktop (Planar)
+            fixture.shell.api.formFactor = 0
+            fixture.shell.api.containmentDisplayHints = 0
+            verify(mainItem.isPlanar)
+            verify(!mainItem.inPanel)
+            verify(!mainItem.inTray)
+            compare(mainItem.preferredRepresentation, null)
+            verify(mainItem.switchWidth > 0)
+            verify(mainItem.switchHeight > 0)
+            compare(mainItem.toolTipItem, null)
+            compare(mainItem.toolTipSubText, "")
+
+            // Horizontal Panel
+            fixture.shell.api.formFactor = 2
+            fixture.shell.api.containmentDisplayHints = 0
+            verify(mainItem.inPanel)
+            verify(!mainItem.inTray)
+            verify(!mainItem.isPlanar)
+            compare(mainItem.preferredRepresentation, mainItem.compactRepresentation)
+            compare(mainItem.switchWidth, -1)
+            compare(mainItem.switchHeight, -1)
+            verify(mainItem.toolTipItem !== null)
+
+            // Thick Horizontal Panel (>128px) never inline-expands
+            mainItem.width = 240
+            mainItem.height = 180
+            verify(mainItem.inPanel)
+            compare(mainItem.preferredRepresentation, mainItem.compactRepresentation)
+            compare(mainItem.switchWidth, -1)
+            compare(mainItem.switchHeight, -1)
+
+            // Vertical Panel
+            fixture.shell.api.formFactor = 3
+            fixture.shell.api.containmentDisplayHints = 0
+            verify(mainItem.inPanel)
+            verify(!mainItem.inTray)
+            verify(!mainItem.isPlanar)
+            compare(mainItem.preferredRepresentation, mainItem.compactRepresentation)
+            compare(mainItem.switchWidth, -1)
+            compare(mainItem.switchHeight, -1)
+
+            // Panel System Tray
+            fixture.shell.api.formFactor = 2
+            fixture.shell.api.containmentDisplayHints = 2
+            verify(mainItem.inTray)
+            verify(!mainItem.inPanel)
+            verify(!mainItem.isPlanar)
+            verify(mainItem.iconOnlyCompact)
+            compare(mainItem.preferredRepresentation, mainItem.compactRepresentation)
+            compare(mainItem.switchWidth, -1)
+            compare(mainItem.switchHeight, -1)
+
+            // Desktop System Tray (Planar + ContainmentForcesSquarePlasmoids)
+            fixture.shell.api.formFactor = 0
+            fixture.shell.api.containmentDisplayHints = 2
+            verify(mainItem.inTray)
+            verify(!mainItem.inPanel)
+            verify(!mainItem.isPlanar)
+            verify(mainItem.iconOnlyCompact)
+            compare(mainItem.preferredRepresentation, mainItem.compactRepresentation)
+            compare(mainItem.switchWidth, -1)
+            compare(mainItem.switchHeight, -1)
+
+            // Application / plasmawindowed
+            fixture.shell.api.formFactor = 4
+            fixture.shell.api.containmentDisplayHints = 0
+            verify(mainItem.isPlanar)
+            verify(!mainItem.inPanel)
+            verify(!mainItem.inTray)
+            compare(mainItem.preferredRepresentation, mainItem.fullRepresentation)
+
+            // Contextual actions: no duplicate Configure Widget, HighPriority Open Web UI, distinct icon
+            compare(fixture.shell.api.contextualActions.length, 3)
+            compare(fixture.shell.api.contextualActions[0].icon.name, "speedometer")
+            compare(fixture.shell.api.contextualActions[1].icon.name, "view-refresh")
+            compare(fixture.shell.api.contextualActions[2].text, "Open Web UI")
+            compare(fixture.shell.api.contextualActions[2].priority, 256)
+        }
+
+        function test_mainStatusAttentionNarrowing() {
+            mainWsServer.listen = true
+            const endpoint = String(mainWsServer.url).replace(/\/$/, "") + "/ws"
+            fixture.shell.api.configuration.serverUrl = endpoint
+            const mainItem = component("main", {})
+
+            tryVerify(function () { return fixture.mainPeer !== null }, 3000)
+            fixture.mainPeer.sendTextMessage(JSON.stringify({ kind: "state", data: state({}) }))
+            tryCompare(mainItem.backend, "ready", true, 3000)
+            compare(fixture.shell.api.status, 2)
+            compare(fixture.shell.api.icon, "computer-laptop-symbolic")
+
+            // Persistent degraded states stay ActiveStatus (2), never NeedsAttentionStatus (3).
+            fixture.mainPeer.sendTextMessage(JSON.stringify({
+                kind: "state", data: state({ restartRequired: true })
+            }))
+            tryCompare(mainItem, "restartRequired", true)
+            compare(fixture.shell.api.status, 2)
+
+            fixture.mainPeer.sendTextMessage(JSON.stringify({ kind: "state", data: state({}) }))
+            tryCompare(mainItem, "restartRequired", false)
+            mainItem.backend.activityStaleTimeout = 100
+            tryCompare(mainItem, "telemetryUnavailable", true, 2500)
+            compare(fixture.shell.api.status, 2)
+
+            fixture.mainPeer.sendTextMessage(JSON.stringify({
+                kind: "state", data: state({ protocolVersion: "2.0" })
+            }))
+            tryCompare(mainItem, "protocolCompatible", false)
+            compare(fixture.shell.api.status, 2)
+
+            // Restore healthy state and verify acute emergencies trigger NeedsAttentionStatus (3).
+            mainItem.backend.activityStaleTimeout = 10000
+            fixture.mainPeer.sendTextMessage(JSON.stringify({ kind: "state", data: state({}) }))
+            tryCompare(mainItem.backend, "ready", true)
+
+            fixture.mainPeer.sendTextMessage(JSON.stringify({
+                kind: "fancontrolactivity",
+                data: { avgCPUTemp: 92, avgGPUTemp: 65, appliedSpeed: 100, target: 100, sensorFailure: false }
+            }))
+            tryCompare(mainItem, "isOverheating", true)
+            compare(fixture.shell.api.status, 3)
+
+            fixture.mainPeer.sendTextMessage(JSON.stringify({
+                kind: "fancontrolactivity",
+                data: { avgCPUTemp: 55, avgGPUTemp: 55, appliedSpeed: 100, target: 100, sensorFailure: true }
+            }))
+            tryCompare(mainItem, "sensorFailure", true)
+            compare(fixture.shell.api.status, 3)
+
+            fixture.mainPeer.sendTextMessage(JSON.stringify({
+                kind: "fancontrolactivity",
+                data: { avgCPUTemp: 55, avgGPUTemp: 55, appliedSpeed: 40, target: 40, sensorFailure: false }
+            }))
+            tryCompare(mainItem, "sensorFailure", false)
+            verify(!mainItem.isOverheating)
+            compare(fixture.shell.api.status, 2)
+
+            fixture.mainPeer.active = false
+            mainWsServer.listen = false
+            tryCompare(mainItem.backend, "isConnected", false, 3000)
+            compare(fixture.shell.api.status, 1)
+        }
+
+        function test_fixedSpeedInlineHintAndDesktopBackgroundOpacity() {
+            const hint = findChild(fixture.full, "fixedSpeedHint")
+            verify(hint !== null)
+            verify(!hint.visible)
+            fixture.full.draftFixedPercentage = "150"
+            verify(!fixture.full.fixedDraftValid)
+            verify(hint.visible)
+            fixture.full.draftFixedPercentage = "50"
+            verify(fixture.full.fixedDraftValid)
+            verify(!hint.visible)
+
+            const card = component("SectionCard", {title: "Card", width: 300})
+            const tile = component("MetricTile", {label: "CPU", value: "50°C", width: 150})
+            fixture.shell.api.formFactor = 0
+            fixture.shell.api.effectiveBackgroundHints = 1
+            verify(!card.translucentDesktopSurface)
+            verify(!tile.translucentDesktopSurface)
+            fixture.shell.api.effectiveBackgroundHints = 0
+            verify(card.translucentDesktopSurface)
+            verify(tile.translucentDesktopSurface)
+            fixture.shell.api.effectiveBackgroundHints = 4
+            verify(card.translucentDesktopSurface)
+            verify(tile.translucentDesktopSurface)
         }
     }
 }

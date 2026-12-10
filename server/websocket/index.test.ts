@@ -202,6 +202,7 @@ describe("websocket contract", () => {
       expect(listener.publish).toHaveBeenCalledExactlyOnceWith(
         "state",
         JSON.stringify({ kind: "state", data: state }),
+        false,
       );
     // The native close callback need not arrive before the next publication.
     slow.getBufferedAmount.mockClear();
@@ -374,6 +375,7 @@ describe("websocket contract", () => {
         1,
         "state",
         expect.any(String),
+        false,
       );
       expect(
         JSON.parse(String(listener.publish.mock.calls[0]?.[1])).data
@@ -386,6 +388,7 @@ describe("websocket contract", () => {
           kind: MessageToClientKind.FanControlActivity,
           data: activity,
         }),
+        false,
       );
     }
     expect(server.publish.mock.calls).toEqual(ipv6.publish.mock.calls);
@@ -512,7 +515,11 @@ describe("websocket contract", () => {
     expect(state.fixedPercentage).toBe(64);
     expect(mockedApplyFixedFan).not.toHaveBeenCalled();
     expect(mockedPersistState).toHaveBeenCalledTimes(1);
-    expect(server.publish).toHaveBeenCalledWith("state", expect.any(String));
+    expect(server.publish).toHaveBeenCalledWith(
+      "state",
+      expect.any(String),
+      false,
+    );
     expect(getLastPublishedJson(server)).toEqual({
       kind: MessageToClientKind.State,
       data: {
@@ -570,7 +577,11 @@ describe("websocket contract", () => {
     expect(state.doFixedSpeed).toBe(false);
     expect(mockedAutoFanControl).not.toHaveBeenCalled();
     expect(mockedPersistState).toHaveBeenCalledTimes(1);
-    expect(server.publish).toHaveBeenCalledWith("state", expect.any(String));
+    expect(server.publish).toHaveBeenCalledWith(
+      "state",
+      expect.any(String),
+      false,
+    );
     expect(getLastSentJson(ws)).toEqual({
       kind: MessageToClientKind.Success,
       methodId: "do-fixed-speed",
@@ -661,7 +672,11 @@ describe("websocket contract", () => {
     expect(state.cpuFanTable).toEqual(cpuTable);
     expect(state.gpuFanTable).toEqual(gpuTable);
     expect(mockedPersistState).toHaveBeenCalledTimes(1);
-    expect(server.publish).toHaveBeenCalledWith("state", expect.any(String));
+    expect(server.publish).toHaveBeenCalledWith(
+      "state",
+      expect.any(String),
+      false,
+    );
     expect(getLastSentJson(ws)).toEqual({
       kind: MessageToClientKind.Success,
       methodId: "fan-table",
@@ -694,7 +709,11 @@ describe("websocket contract", () => {
     expect(state.pl2).toBe(95);
     expect(mockedPersistState).toHaveBeenCalledTimes(1);
     expect(mockedTune).toHaveBeenCalledTimes(1);
-    expect(server.publish).toHaveBeenCalledWith("state", expect.any(String));
+    expect(server.publish).toHaveBeenCalledWith(
+      "state",
+      expect.any(String),
+      false,
+    );
     expect(getLastSentJson(ws)).toEqual({
       kind: MessageToClientKind.Success,
       methodId: "tune",
@@ -752,7 +771,11 @@ describe("websocket contract", () => {
     });
     expect(state.gpuBoost).toBe(false);
     expect(mockedPersistState).toHaveBeenCalledTimes(1);
-    expect(server.publish).toHaveBeenCalledWith("state", expect.any(String));
+    expect(server.publish).toHaveBeenCalledWith(
+      "state",
+      expect.any(String),
+      false,
+    );
     expect(getLastSentJson(ws)).toEqual({
       kind: MessageToClientKind.Success,
       methodId: "129",
@@ -1375,6 +1398,97 @@ describe("websocket contract", () => {
       methodName: "MissingDataCase",
       data: `MISSING_DATA: ${kind}`,
     });
+  });
+
+  it("disables per-message deflate on the handler", () => {
+    expect(websocketHandlers.perMessageDeflate).toBe(false);
+  });
+
+  it("isolates socket errors by forgetting and closing only the failing peer", () => {
+    const errorSpy = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+    try {
+      const broken = createSocket();
+      const healthy = createSocket();
+      openSocket(broken);
+      openSocket(healthy);
+
+      websocketHandlers.error(
+        new Error("handler boom"),
+        broken as unknown as import("bun").ServerWebSocket<unknown>,
+      );
+
+      expect(errorSpy).toHaveBeenCalledWith(
+        "[WebSocket] Socket error:",
+        expect.any(Error),
+      );
+      expect(broken.close).toHaveBeenCalledWith(1011, "Internal server error");
+      expect(healthy.close).not.toHaveBeenCalled();
+      expect(healthy.terminate).not.toHaveBeenCalled();
+
+      // If close throws, fall back to terminate without crashing.
+      const brokenClose = createSocket();
+      brokenClose.close.mockImplementationOnce(() => {
+        throw new Error("close failed");
+      });
+      expect(() =>
+        websocketHandlers.error(
+          new Error("second boom"),
+          brokenClose as unknown as import("bun").ServerWebSocket<unknown>,
+        ),
+      ).not.toThrow();
+      expect(brokenClose.terminate).toHaveBeenCalledOnce();
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it("catches synchronous ws.send throws and retires only that socket", async () => {
+    const warnSpy = vi
+      .spyOn(console, "warn")
+      .mockImplementation(() => undefined);
+    try {
+      const ws = createSocket();
+      openSocket(ws);
+      ws.send.mockClear();
+      ws.send.mockImplementationOnce(() => {
+        throw new Error("EPIPE");
+      });
+      await expect(dispatchMessage(ws, "ping")).resolves.toBeUndefined();
+      expect(ws.terminate).toHaveBeenCalledOnce();
+      expect(warnSpy).toHaveBeenCalledWith(
+        "[WebSocket] Failed to send message:",
+        expect.any(Error),
+      );
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("never returns a rejected promise from message() when socket state throws", async () => {
+    const warnSpy = vi
+      .spyOn(console, "warn")
+      .mockImplementation(() => undefined);
+    try {
+      const ws = createSocket();
+      // Force an exception outside handleMessage's inner try/catch (inside sendError).
+      ws.getBufferedAmount.mockImplementation(() => {
+        throw new Error("socket already destroyed");
+      });
+      await expect(
+        dispatchMessage(ws, {
+          kind: MessageToServerKind.FixedPercentage,
+          data: 140,
+        }),
+      ).resolves.toBeUndefined();
+      expect(warnSpy).toHaveBeenCalledWith(
+        "[WebSocket] Failed to handle message:",
+        expect.any(Error),
+      );
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 
   it("drains admitted work and prevents queued mutations during shutdown", async () => {

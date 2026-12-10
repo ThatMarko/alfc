@@ -148,11 +148,14 @@ for the full log sequence and
 
 ## Configuration
 
-Settings are saved in `/opt/alfc/alfc.config.json` (or
-`/usr/lib/alfc/alfc.config.json` for the Arch package). Change them in the web
-UI or widget. To edit the file by hand, stop the service first, because the
-running service does not reread the file and its next save would replace
-your edit:
+Settings are saved in `/opt/alfc/alfc.config.json` for manual installs, or
+`/etc/alfc/alfc.config.json` for the Arch package (via
+`Environment=ALFC_CONFIG_PATH=/etc/alfc/alfc.config.json` and
+`ConfigurationDirectory=alfc`, keeping `/usr/lib/alfc` strictly read-only).
+Any deployment can override the configuration file path with the
+`ALFC_CONFIG_PATH` environment variable. Change settings in the web UI or
+widget. To edit the file by hand, stop the service first, because the running
+service does not reread the file and its next save would replace your edit:
 
 ```sh
 sudo systemctl stop alfc       # OpenRC: sudo rc-service alfc stop
@@ -164,6 +167,27 @@ sudo systemctl start alfc      # OpenRC: sudo rc-service alfc start
 The fields and their limits are listed in
 [OPERATIONS.md](OPERATIONS.md#configuration). An invalid file makes ALFC use
 the built-in defaults for every field.
+
+### systemd service hardening
+
+The shipped systemd unit uses `Type=exec`, `Restart=on-failure`,
+`StartLimitIntervalSec=60s`, `StartLimitBurst=5`, and `TimeoutStopSec=15s`, and
+orders after `local-fs.target` and `systemd-modules-load.service`. It applies
+Bun-compatible sandboxing (`ProtectSystem=strict`, `ProtectHome=true`,
+`PrivateTmp=true`, `PrivateDevices=true`, `NoNewPrivileges=true`,
+`ProtectKernelModules=true`, `ProtectKernelLogs=true`,
+`ProtectControlGroups=true`, `ProtectClock=true`, `ProtectHostname=true`,
+`RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX`, `RestrictNamespaces=true`,
+`RestrictRealtime=true`, `RestrictSUIDSGID=true`, `LockPersonality=true`,
+`SystemCallArchitectures=native`, `ReadOnlyPaths=-/proc/sys`,
+`InaccessiblePaths=-/proc/kcore -/proc/kallsyms`, and a restricted
+`CapabilityBoundingSet`). `MemoryDenyWriteExecute` is intentionally omitted
+because Bun/JavaScriptCore JIT requires W+X mappings, and
+`ProtectKernelTunables` is omitted so `/proc/acpi/call` and
+`/sys/devices/virtual/powercap` remain writable under `ReadWritePaths=`. On
+manual installs `/opt/alfc` stays writable for its in-place config file; on the
+Arch package `/usr/lib/alfc` is strictly read-only and writes go only to
+`/etc/alfc`.
 
 ## Stop and uninstall
 

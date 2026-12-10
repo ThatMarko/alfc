@@ -8,6 +8,7 @@ const REQUEST_TIMEOUT = 10_000;
 export function startReleaseUpdateChecks(
   currentVersion: string,
   onResult: (newVersionAvailable: boolean) => void,
+  onLatestTag?: (tagName: string) => void,
 ) {
   let stopped = false;
   let controller: AbortController | undefined;
@@ -37,7 +38,9 @@ export function startReleaseUpdateChecks(
         "tag_name" in data &&
         typeof data.tag_name === "string"
       ) {
-        onResult(isNewerReleaseVersion(data.tag_name, currentVersion));
+        const newer = isNewerReleaseVersion(data.tag_name, currentVersion);
+        onLatestTag?.(data.tag_name);
+        onResult(newer);
       }
     } catch (error) {
       if (!stopped && !request.signal.aborted)

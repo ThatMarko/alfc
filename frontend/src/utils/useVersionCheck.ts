@@ -1,14 +1,24 @@
 import { useEffect, useState } from "react";
-import packageJson from "../../../package.json";
+import { version } from "../../../package.json";
 import { startReleaseUpdateChecks } from "./releaseUpdateCheck";
 
 export function useVersionCheck() {
   const [newVersionAvailable, setNewVersionAvailable] = useState(false);
+  const [availableVersion, setAvailableVersion] = useState<string | null>(null);
 
   useEffect(
-    () => startReleaseUpdateChecks(packageJson.version, setNewVersionAvailable),
+    () =>
+      startReleaseUpdateChecks(
+        version,
+        setNewVersionAvailable,
+        setAvailableVersion,
+      ),
     [],
   );
 
-  return newVersionAvailable;
+  return {
+    newVersionAvailable,
+    availableVersion,
+    installedVersion: version,
+  };
 }

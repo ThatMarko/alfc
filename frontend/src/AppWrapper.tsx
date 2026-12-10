@@ -1,5 +1,6 @@
 import App from "./App";
-import { useWebSocket } from "./utils/useWebSocket";
+import { version } from "../../package.json";
+import { useBackendActions, useBackendState } from "./utils/useWebSocket";
 import { ErrorBoundary } from "react-error-boundary";
 import { ToastContainer } from "react-toastify/unstyled";
 import "react-toastify/dist/ReactToastify.css";
@@ -7,7 +8,8 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faFan } from "@fortawesome/free-solid-svg-icons";
 
 export function AppWrapper() {
-  const { isConnected, connectionError, state, reconnect } = useWebSocket();
+  const { isConnected, connectionError, state } = useBackendState();
+  const { reconnect } = useBackendActions();
 
   return (
     <div className="app-shell">
@@ -38,9 +40,18 @@ export function AppWrapper() {
             <div className="empty-state" role="alert">
               <h1>The interface could not be displayed</h1>
               <p>
-                Reload this page. If the problem continues, report the ALFC
-                version and the action that caused it.
+                Reload this page. If the problem continues, report ALFC v
+                {version} and the action that caused it.
               </p>
+              <div className="notice-actions">
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={() => window.location.reload()}
+                >
+                  Reload page
+                </button>
+              </div>
             </div>
           )}
         >

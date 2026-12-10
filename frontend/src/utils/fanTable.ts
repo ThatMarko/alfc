@@ -17,3 +17,45 @@ export function fanTableInsertionTemperature(
   const midpoint = previous + (current - previous) / 2;
   return midpoint > previous && midpoint < current ? midpoint : null;
 }
+
+function clampSpeed(value: number): number {
+  return Math.max(0, Math.min(100, value));
+}
+
+function roundCompact(value: number, min: number, max: number): number {
+  const nearestInt = Math.round(value);
+  if (nearestInt >= min && nearestInt <= max) return nearestInt;
+  const oneDecimal = Math.round(value * 10) / 10;
+  if (oneDecimal >= min && oneDecimal <= max) return oneDecimal;
+  return Number(clampSpeed(value).toFixed(2));
+}
+
+export function fanTableInsertionSpeed(
+  table: readonly (readonly [string, string, ...unknown[]])[],
+  row: number,
+): number {
+  const currentRaw = table[row]?.[1]?.trim() ?? "";
+  const current = currentRaw === "" ? Number.NaN : Number(currentRaw);
+  const clampedCurrent = Number.isFinite(current) ? clampSpeed(current) : 0;
+  if (row === 0) return roundCompact(clampedCurrent, 0, 100);
+  const previousRaw = table[row - 1]?.[1]?.trim() ?? "";
+  const previous = previousRaw === "" ? Number.NaN : Number(previousRaw);
+  if (!Number.isFinite(previous)) return roundCompact(clampedCurrent, 0, 100);
+  const clampedPrevious = clampSpeed(previous);
+  const low = Math.min(clampedPrevious, clampedCurrent);
+  const high = Math.max(clampedPrevious, clampedCurrent);
+  return roundCompact((low + high) / 2, low, high);
+}
+
+let fallbackFanRowId = 0;
+
+export function createFanRowId(): string {
+  if (
+    typeof crypto !== "undefined" &&
+    typeof crypto.randomUUID === "function"
+  ) {
+    return crypto.randomUUID();
+  }
+  fallbackFanRowId += 1;
+  return `fan-row-${fallbackFanRowId}`;
+}

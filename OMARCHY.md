@@ -8,15 +8,20 @@ it does not install Plasma, access ACPI/RAPL, or control hardware itself.
 ## Supported desktop and prerequisites
 
 The module was written against **Omarchy v4.0.4** (tag commit
-`c668141e9c42b13c80c9ca4ea108e11708c5e8a5`). On **2026-11-06** the official
-latest-release redirect resolved to **Omarchy v4.5.0** (tag commit
-`ac2690cd7be4f47e4a255f5e2e78d904d436b068`, released 2026-11-05). A
-documentation review of v4.5.0 found the custom QML module contract this module
-uses unchanged: a `"type": "qml"` layout entry with `source` and inline settings,
-and the injected `bar.foreground`, `fontFamily`, `vertical`, `barSize`,
-`showTooltip`, and `hideTooltip` members. The module does not import the
-`qs.Commons` palette, so v4.5.0's Qt 6.12 `Commons.Color` qualification does not
-apply. No full v4.5.0 session result is recorded yet; see
+`c668141e9c42b13c80c9ca4ea108e11708c5e8a5`), reviewed against **Omarchy v4.5.0**
+(tag commit `ac2690cd7be4f47e4a255f5e2e78d904d436b068`), and updated for
+**Omarchy v4.6.0**. It uses Omarchy's `"type": "qml"` custom bar module
+contract with `source` and inline settings, the injected `bar.foreground`,
+`bar.urgent`, `fontFamily`, `vertical`, `barSize`, `showTooltip`, and
+`hideTooltip` members, and exposes `tooltipHovered` for `Bar.qml`'s
+`targetTooltipHovered(target)` hover check. Initial WebSocket connection is
+deferred with `Qt.callLater` so asynchronously injected `settings.serverUrl`
+values apply before the first socket opens, and the label scales with `barSize`
+up to 24 px for `scale-with-font = true`. Urgent states (`restart`, `sensors`,
+`protocol`, `configuration`, or critical temperature ≥ 95 °C) render with
+`bar.urgent` when provided, falling back to `bar.foreground`. The module does
+not import the `qs.Commons` palette. No full v4.5.0/v4.6.0 session result is
+recorded yet; see
 [Automated and manual validation](#automated-and-manual-validation). Rolling Arch package versions remain
 those of the user's installed system; an Omarchy tag does not pin every Qt or
 Hyprland binary.
@@ -30,11 +35,11 @@ quickshell --version
 hyprctl version
 ```
 
-`omarchy-version` is the upstream version command (unchanged between v4.0.4 and
-v4.5.0): it reads the installed `omarchy`/`omarchy-dev` package version for
+`omarchy-version` is the upstream version command (unchanged across v4.0.4–v4.6.0):
+it reads the installed `omarchy`/`omarchy-dev` package version for
 `/usr/share/omarchy`, and reports `dev` with a Git hash for a source checkout
-selected by `OMARCHY_PATH`. A `dev` result or a stable release other than v4.0.4
-or v4.5.0 requires checking its shell API before assuming this support scope
+selected by `OMARCHY_PATH`. A `dev` result or a stable release outside
+v4.0.4–v4.6.0 requires checking its shell API before assuming this support scope
 applies; the repository's `version` file alone is not an installed-release check.
 
 The module needs Quickshell with matching system **Qt 6 QtQuick and QtWebSockets**
@@ -46,8 +51,13 @@ Node or Bun runtime. Development still uses the toolchain in
 desktop's system Qt plugins.
 
 Install and configure the backend following [LINUX.md](LINUX.md), including the
-kernel-specific `acpi_call` prerequisites and firmware limitations. Open
-<http://127.0.0.1:5522/> in an ordinary user browser and confirm its capability and
+kernel-specific `acpi_call` prerequisites and firmware limitations. If Secure
+Boot is enabled on your Omarchy installation, `acpi_call` must be signed with
+your enrolled MOK/Secure Boot keys according to your distribution's instructions
+before `modprobe acpi_call` can load it; do not disable signature enforcement
+as a shortcut. Open <http://127.0.0.1:5522/> in an ordinary user browser — or
+launch it as a dedicated Omarchy web app with
+`omarchy-launch-webapp http://127.0.0.1:5522/` — and confirm its capability and
 connection state. Hardware support is the Linux support boundary in
 [common/COMPATIBILITY.md](common/COMPATIBILITY.md); desktop integration does not
 establish compatibility with a laptop model or BIOS. Do not run another fan
@@ -56,6 +66,10 @@ controller alongside ALFC without reviewing its actual hardware ownership.
 The launcher opens the bundled production dashboard on port 5522. For source
 development, start the web development server separately and use its port 3000
 URL; the bar launcher intentionally retains the production URL.
+
+Note on localization: the QML module wraps user-facing strings in `qsTr()`, but
+ALFC does not currently ship compiled `.qm` translation catalogs for the Omarchy
+module, so labels and tooltips display in English.
 
 ## Install and configure the optional bar module
 
@@ -74,7 +88,7 @@ The installer copies three files into
 entry** with the correctly escaped absolute `source` path. Add that entry to one
 existing `bar.layout` section array in your user-owned
 `~/.config/omarchy/shell.json`: `left`, `center`, or `right` on v4.0.4; on
-v4.5.0 also `centerBegin`, `centerEnd`, or `tray` (v4.5.0 removed
+v4.5.0 and v4.6.0 also `centerBegin`, `centerEnd`, or `tray` (v4.5.0 removed
 `centerAnchor`). For example:
 
 ```json
@@ -101,9 +115,12 @@ omarchy-shell shell reloadConfig
 
 No automatic desktop restart is performed. Left-click the module, activate it
 with Return/Space when focused, or use its accessibility press action to open
-ALFC in the current user session. Vertical bars show `A`; the tooltip and
-accessible name retain the full status. The module uses the bar's foreground,
-font, orientation, and size.
+ALFC in the current user session (the tooltip is hidden before launch and when
+the module becomes invisible). You can also open the dashboard directly from a
+terminal or Hyprland keybinding with
+`omarchy-launch-webapp http://127.0.0.1:5522/`. Vertical bars show `A`; the
+tooltip and accessible name retain the full status. The module uses the bar's
+foreground, `bar.urgent` for urgent states, font, orientation, and size.
 
 The optional `serverUrl` accepts only `ws://127.0.0.1:5522/ws`,
 `ws://localhost:5522/ws`, or `ws://[::1]:5522/ws`, with an optional trailing slash.
@@ -208,12 +225,14 @@ backend, not a full Omarchy shell or physical-device result.
 
 Before declaring full desktop validation on the supported release, record:
 
-1. Real Omarchy package versions (v4.5.0 or the then-current release, plus
-   v4.0.4 if still claimed) and successful module load using system Qt.
+1. Real Omarchy package versions (v4.6.0 or the then-current release, plus
+   v4.0.4/v4.5.0 if still claimed) and successful module load using system Qt.
 2. Login without the service, late service startup, sleep/resume, service restart,
    shell configuration reload, and repeated removal/reinstallation.
-3. Horizontal/vertical bars, multiple monitors, keyboard focus, font scaling,
-   accessibility, tooltip presentation, translated labels, and browser launching.
+3. Horizontal/vertical bars, multiple monitors, keyboard focus, font scaling
+   (`scale-with-font = true`), accessibility, `tooltipHovered` tooltip
+   presentation, `bar.urgent` styling, English `qsTr()` labels, and browser /
+   `omarchy-launch-webapp` launching.
 4. Simultaneous web/module sessions and capability/restart/stale presentations.
 5. Separately, physical fan/temperature/power and BIOS shutdown handoff checks on
    each supported laptop/firmware combination.

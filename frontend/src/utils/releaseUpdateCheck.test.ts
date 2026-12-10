@@ -145,6 +145,15 @@ describe("release update checks", () => {
     },
   );
 
+  it("reports the latest release tag via optional callback", async () => {
+    const onLatestTag = vi.fn<(tagName: string) => void>();
+    fetchMock.mockResolvedValue(Response.json({ tag_name: "v2.1.0" }));
+    stop = startReleaseUpdateChecks("2.0.0", onResult, onLatestTag);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onLatestTag).toHaveBeenCalledExactlyOnceWith("v2.1.0");
+    expect(onResult).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
   it("reports malformed JSON and still schedules a later check", async () => {
     fetchMock
       .mockResolvedValueOnce(new Response("invalid JSON"))

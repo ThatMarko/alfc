@@ -10,6 +10,7 @@ Item {
     id: root
 
     property string serverUrl: "ws://127.0.0.1:5522/ws"
+    property bool active: true
     readonly property bool validEndpoint: endpointAllowed(serverUrl)
     readonly property bool connected: socket.status === WebSocket.Open
     readonly property bool ready: connected && state !== null
@@ -54,7 +55,30 @@ Item {
     readonly property bool reconnectPending: retry.running
     readonly property int maximumMessageCodeUnits: 1024 * 1024
 
-    onServerUrlChanged: reconnect()
+    onServerUrlChanged: {
+        if (!root.active) {
+            retry.stop()
+            root.clearSession()
+            socket.active = false
+            return
+        }
+        reconnect(true)
+    }
+
+    onActiveChanged: {
+        if (!root.active) {
+            retry.stop()
+            root.clearSession()
+            socket.active = false
+        } else if (!root.stopping && root.endpointAllowed(root.serverUrl)) {
+            retry.stop()
+            root.reconnectDelay = 1000
+            socket.active = false
+            root.connectingAt = Date.now()
+            root.previousTick = root.connectingAt
+            socket.active = true
+        }
+    }
 
     function endpointAllowed(url) {
         const match = /^ws:\/\/(localhost|127\.0\.0\.1|\[::1\]):([0-9]+)\/ws\/?$/.exec(url)
@@ -76,17 +100,17 @@ Item {
         root.previousTick = 0
     }
 
-    function reconnect() {
+    function reconnect(resetBackoff) {
         retry.stop()
         root.clearSession()
         socket.active = false
-        root.reconnectDelay = 1000
-        if (!root.stopping && root.endpointAllowed(root.serverUrl)) retry.start()
+        if (resetBackoff !== false) root.reconnectDelay = 1000
+        if (root.active && !root.stopping && root.endpointAllowed(root.serverUrl)) retry.start()
     }
 
     function disconnected() {
         root.clearSession()
-        if (!root.stopping && root.endpointAllowed(root.serverUrl) && !retry.running) retry.start()
+        if (root.active && !root.stopping && root.endpointAllowed(root.serverUrl) && !retry.running) retry.start()
     }
 
     function receive(message) {
@@ -113,6 +137,7 @@ Item {
                 return
             }
             root.protocolError = false
+            root.reconnectDelay = 1000
             root.state = envelope.data
             if (envelope.data.isFanControlAvailable === false) {
                 root.expectedSince = 0
@@ -135,7 +160,7 @@ Item {
         // subscription. Backward clock adjustments also retire this session.
         if (root.previousTick > 0 && (now - root.previousTick > root.heartbeatTimeout
                                       || now < root.previousTick)) {
-            root.reconnect()
+            root.reconnect(false)
             return
         }
         root.previousTick = now
@@ -143,13 +168,13 @@ Item {
         // handshake. Bound that phase too; Open-only watchdogs never run then.
         if (socket.status === WebSocket.Connecting) {
             if (root.connectingAt > 0 && now - root.connectingAt >= root.snapshotTimeout)
-                root.reconnect()
+                root.reconnect(false)
             return
         }
         if (!root.connected) return
         if (now - root.pongAt >= root.heartbeatTimeout
                 || (!root.ready && now - root.openedAt >= root.snapshotTimeout)) {
-            root.reconnect()
+            root.reconnect(false)
             return
         }
         if (now - root.pingAt >= root.heartbeatInterval) {
@@ -163,14 +188,13 @@ Item {
         // Validate at the actual transport boundary too: property bindings can
         // update in a different order during a live settings change.
         url: root.endpointAllowed(root.serverUrl) ? root.serverUrl : ""
-        active: root.validEndpoint
+        active: root.active && root.validEndpoint
         onStatusChanged: {
             if (socket.status === WebSocket.Connecting) {
                 root.connectingAt = Date.now()
                 root.previousTick = root.connectingAt
             } else if (socket.status === WebSocket.Open) {
                 retry.stop()
-                root.reconnectDelay = 1000
                 root.connectingAt = 0
                 root.openedAt = Date.now()
                 root.pongAt = root.openedAt
@@ -189,7 +213,7 @@ Item {
         interval: root.reconnectDelay
         repeat: false
         onTriggered: {
-            if (root.stopping || !root.validEndpoint) return
+            if (!root.active || root.stopping || !root.validEndpoint) return
             root.reconnectDelay = Math.min(30000, root.reconnectDelay * 2)
             socket.active = false
             // Qt can retain Connecting across cancellation/reactivation and

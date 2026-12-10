@@ -5,6 +5,8 @@ import QtQuick.Layouts
 
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.components as PlasmaComponents
+import org.kde.plasma.core as PlasmaCore
+import org.kde.plasma.plasmoid
 
 Rectangle {
     id: root
@@ -13,8 +15,19 @@ Rectangle {
     property string subtitle: ""
     default property alias content: contentLayout.data
 
+    readonly property int effectiveBg: Plasmoid.effectiveBackgroundHints !== undefined
+        ? Plasmoid.effectiveBackgroundHints
+        : Plasmoid.backgroundHints
+    readonly property int baseBackgroundHint: effectiveBg
+        & ~PlasmaCore.Types.ConfigurableBackground
+    readonly property bool translucentDesktopSurface: Plasmoid.formFactor === PlasmaCore.Types.Planar
+        && (baseBackgroundHint === PlasmaCore.Types.NoBackground
+            || Boolean(baseBackgroundHint & PlasmaCore.Types.ShadowBackground))
+
     radius: Kirigami.Units.largeSpacing
-    color: Qt.alpha(Kirigami.Theme.alternateBackgroundColor, 0.95)
+    color: Qt.alpha(
+        Kirigami.Theme.alternateBackgroundColor,
+        translucentDesktopSurface ? 0.65 : 0.95)
     border.width: 1
     border.color: Qt.alpha(Kirigami.Theme.textColor, 0.08)
 

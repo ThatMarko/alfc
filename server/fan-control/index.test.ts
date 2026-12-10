@@ -1251,4 +1251,85 @@ describe("fan-control", () => {
       warning.mockRestore();
     }
   });
+
+  it("clears the 2s race timer when restoreAutoFanControl runs on an idle queue", async () => {
+    expect(vi.getTimerCount()).toBe(0);
+    await restoreAutoFanControl();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("re-applies active fan duty on the cycle after 5-minute reinitialization", async () => {
+    // Fixed mode: after 5 minutes, reinit clears appliedFanPercentage so the
+    // next cycle re-writes the active duty even though the target did not change.
+    state.doFixedSpeed = true;
+    state.fixedPercentage = 55;
+    await fanControl();
+    await vi.advanceTimersByTimeAsync(CYCLE_DURATION);
+    mockedSetCall.mockClear();
+
+    // Advance just past the 5-minute reinit interval plus one control cycle.
+    await vi.advanceTimersByTimeAsync(5 * 60_000 + CYCLE_DURATION);
+
+    const reinitStatusCalls = mockedSetCall.mock.calls.filter(
+      (call) => call[1] === "SetFixedFanStatus" && call[2].Data === 1,
+    );
+    const reappliedDutyCalls = mockedSetCall.mock.calls.filter(
+      (call) =>
+        (call[1] === "SetFixedFanSpeed" || call[1] === "SetGPUFanDuty") &&
+        call[2].Data === fanPercentToSpeed(55),
+    );
+    expect(reinitStatusCalls.length).toBeGreaterThanOrEqual(1);
+    expect(reappliedDutyCalls).toEqual([
+      ["0x6b", "SetFixedFanSpeed", { Data: fanPercentToSpeed(55) }],
+      ["0x47", "SetGPUFanDuty", { Data: fanPercentToSpeed(55) }],
+    ]);
+
+    // Automatic mode: same re-application guarantee after 5-minute reinit.
+    state.doFixedSpeed = false;
+    mockTemperatures(30, 30);
+    await fanControl();
+    await waitUntilFanPercent(15);
+    mockedSetCall.mockClear();
+
+    await vi.advanceTimersByTimeAsync(5 * 60_000 + 2 * CYCLE_DURATION);
+    const autoReappliedCalls = mockedSetCall.mock.calls.filter(
+      (call) =>
+        (call[1] === "SetFixedFanSpeed" || call[1] === "SetGPUFanDuty") &&
+        call[2].Data === fanPercentToSpeed(15),
+    );
+    expect(autoReappliedCalls).toEqual([
+      ["0x6b", "SetFixedFanSpeed", { Data: fanPercentToSpeed(15) }],
+      ["0x47", "SetGPUFanDuty", { Data: fanPercentToSpeed(15) }],
+    ]);
+  });
+
+  it("floors automatic sensor-failure fallback at 80% even when configured tables peak lower", async () => {
+    state.cpuFanTable = [
+      [40, 15],
+      [85, 50],
+    ];
+    state.gpuFanTable = [
+      [40, 15],
+      [85, 60],
+    ];
+    const warning = vi
+      .spyOn(console, "warn")
+      .mockImplementation(() => undefined);
+    try {
+      await fanControl();
+      await waitUntilFanPercent(15);
+      mockedGetCall.mockRejectedValue(new Error("sensor read failed"));
+
+      await waitUntilFanPercent(80);
+      expect(mockedPublishActivity).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          appliedSpeed: 80,
+          target: 80,
+          sensorFailure: true,
+        }),
+      );
+    } finally {
+      warning.mockRestore();
+    }
+  });
 });

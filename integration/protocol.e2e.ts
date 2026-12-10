@@ -287,7 +287,7 @@ test("production web and Qt clients share authoritative state, errors, admitted 
     );
     await expect(page.getByText("48°C", { exact: true })).toBeVisible();
 
-    const pl1 = page.getByLabel("PL1 power limit in watts");
+    const pl1 = page.getByLabel("PL1 (W)");
     const curve = page.getByLabel("CPU temperature for row 1");
     await pl1.fill("62");
     await curve.fill("41.5");

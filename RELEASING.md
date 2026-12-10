@@ -59,8 +59,14 @@ will not report a stable `v2.0.0` as newer; say so in the stable release notes.
 ## Automated artifacts
 
 `.github/workflows/release.yml` builds Linux x64 and Windows x64 independently,
-runs lint/type/tests/build checks on both, builds `WmiDll.dll` on Windows, and
-assembles these assets into a **draft** GitHub Release. Tags with a SemVer
+runs lint/type/tests/build checks (`all-checks`), browser protocol checks
+(`test:web`), cross-client web/Qt integration (`test:integration`), per-user
+Plasma and Omarchy installer fixtures, `CPUOC.Tests.csproj` on both Linux and
+Windows, `bash -n aur/PKGBUILD`, dynamic dependency inspection
+(`readelf -d server/dist/alfc | grep NEEDED`), staged Linux documentation link
+checks (`python3 tools/check_docs.py "${RELEASE_DIR}"`), and builds
+`WmiDll.dll` on Windows before assembling these assets into a **draft** GitHub
+Release. Tags with a SemVer
 prerelease suffix (any `-` in the tag) create a draft already marked as a
 prerelease, so publishing it does not make it the repository's latest release:
 
@@ -148,9 +154,11 @@ The NativeAOT library must remain loaded until process exit.
 ## Distribution follow-up
 
 GitHub Releases are the primary delivery channel. For AUR publication, first verify
-the released Linux archive and replace the development `SKIP` checksum in
-`aur/PKGBUILD` with the pinned digest. Generate `.SRCINFO`, test on an isolated Arch
-system, and follow [aur/README.md](aur/README.md). The AUR package remains unpublished
+the released Linux archive and replace the development `'SKIP'` checksum for the
+release tarball in `aur/PKGBUILD` with the pinned digest (checked-in local AUR
+helper, hook, and desktop files already carry pinned SHA-256 digests). Generate
+`.SRCINFO`, test on an isolated Arch system, and follow
+[aur/README.md](aur/README.md). The AUR package remains unpublished
 until that submission is complete.
 
 Upload `org.kde.alfc.plasmoid` to KDE Store only after testing it on the supported

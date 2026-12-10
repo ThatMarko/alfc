@@ -21,15 +21,18 @@ together, see [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Configuration
 
-Settings live in one JSON file, `alfc.config.json`, beside the executable:
+Settings live in one JSON file, `alfc.config.json`. By default, compiled builds
+load and save it beside the executable; setting `ALFC_CONFIG_PATH` overrides
+that location (used by the Arch package to keep `/usr/lib/alfc` strictly
+read-only while storing settings under `/etc/alfc`):
 
-| Installation                         | File                                                                          |
-| ------------------------------------ | ----------------------------------------------------------------------------- |
-| Manual Linux install                 | `/opt/alfc/alfc.config.json`                                                  |
-| Arch package (template)              | `/usr/lib/alfc/alfc.config.json`                                              |
-| Windows                              | `alfc.config.json` in the release folder where you ran `install.bat`          |
-| Temporary run (`run.sh` / `run.bat`) | `alfc.config.json` in the extracted release folder                            |
-| Source checkout                      | `alfc.config.json` at the repository root (development runs never save to it) |
+| Installation                         | File                                                                                  |
+| ------------------------------------ | ------------------------------------------------------------------------------------- |
+| Manual Linux install                 | `/opt/alfc/alfc.config.json`                                                          |
+| Arch package (template)              | `/etc/alfc/alfc.config.json` (via `ALFC_CONFIG_PATH` + `ConfigurationDirectory=alfc`) |
+| Windows                              | `alfc.config.json` in the release folder where you ran `install.bat`                  |
+| Temporary run (`run.sh` / `run.bat`) | `alfc.config.json` in the extracted release folder                                    |
+| Source checkout                      | `alfc.config.json` at the repository root (development runs never save to it)         |
 
 You normally change settings from the web UI or the Plasma widget; changes are
 validated, applied and saved immediately. To edit the file by hand, stop the
@@ -173,16 +176,16 @@ firmware version. Remove anything personal first.
 
 ## Troubleshooting
 
-| Symptom                                                   | Likely cause and fix                                                                                                                                                                                                                               |
-| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| "This needs to be run with elevated privileges." and exit | The backend was started without root/Administrator. Use the service, `sudo ./run.sh`, or `run.bat` (which asks for elevation).                                                                                                                     |
-| Startup fails with an address-in-use error                | Another ALFC (often the installed service) already owns port 5522. Stop one of them. Never work around it by exposing ALFC on another interface.                                                                                                   |
-| `http://localhost:5522` answers `Service Unavailable`     | Initialization is still running, or a hardware call is stuck. Wait for `Start finished` (on Windows, WMI initialization can take up to 20 seconds before timing out).                                                                              |
-| Page shows "Nothing to see here."                         | You are running the backend from source in development mode. Use the Vite UI on port 3000, or run a packaged build.                                                                                                                                |
-| UI loads but stays on **Connecting**                      | On Vite port 3000, the backend may not be running yet. On port 5522, the WebSocket upgrade was rejected (check the log for `[WebSocket] Origin rejected:` and open `http://localhost:5522` directly) or no valid state arrived within ten seconds. |
-| Settings change but are lost after restart                | A `PERSISTENCE_ERROR` was reported: the file or directory is not writable by the service. In source development, saving is intentionally disabled.                                                                                                 |
-| Fans stay at a fixed speed after ALFC stopped             | The BIOS handoff did not complete (look for `Failed to restore fan control on exit`). Start ALFC and stop it normally to retry.                                                                                                                    |
-| Fan behavior seems to fight itself                        | Another fan controller is active. Choose one owner.                                                                                                                                                                                                |
+| Symptom                                                   | Likely cause and fix                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| "This needs to be run with elevated privileges." and exit | The backend was started without root/Administrator. Use the service, `sudo ./run.sh`, or `run.bat` (which asks for elevation).                                                                                                                                                                                                                                                                                                                       |
+| Startup fails with an address-in-use error                | Another ALFC (often the installed service) already owns port 5522. Stop one of them. Never work around it by exposing ALFC on another interface.                                                                                                                                                                                                                                                                                                     |
+| `http://localhost:5522` answers `Service Unavailable`     | Initialization is still running, or a hardware call is stuck. Wait for `Start finished` (on Windows, WMI initialization can take up to 20 seconds before timing out).                                                                                                                                                                                                                                                                                |
+| Page shows "Nothing to see here."                         | You are running the backend from source in development mode. Use the Vite UI on port 3000, or run a packaged build.                                                                                                                                                                                                                                                                                                                                  |
+| UI loads but stays on **Connecting**                      | On Vite port 3000, the backend may not be running yet. On port 5522, the WebSocket upgrade was rejected (check the log for `[WebSocket] Origin rejected:` and open `http://localhost:5522` directly) or no valid state arrived within ten seconds.                                                                                                                                                                                                   |
+| Settings change but are lost after restart                | A `PERSISTENCE_ERROR` was reported: the file or directory is not writable by the service. In source development, saving is intentionally disabled.                                                                                                                                                                                                                                                                                                   |
+| Fans stay at a fixed speed after ALFC stopped             | The BIOS handoff did not complete (look for `Failed to restore fan control on exit`). On Windows, OS shutdown enforces the 5-second default `WaitToKillServiceTimeout`, and closing a `run.bat` window via the close button (`X`) has a similar short console-close window — stop the service first or press Ctrl+C / Ctrl+Break (`SIGINT`/`SIGBREAK`) in `run.bat` so the 12-second handoff can complete. Start ALFC and stop it normally to retry. |
+| Fan behavior seems to fight itself                        | Another fan controller is active. Choose one owner.                                                                                                                                                                                                                                                                                                                                                                                                  |
 
 Platform-specific problems (kernel modules, service managers, Windows
 services) are covered in [LINUX.md](LINUX.md#troubleshooting) and
@@ -212,10 +215,10 @@ desktop session. Install them **as your normal desktop user, without `sudo`**.
 They need a running backend but do not start, stop or elevate it, and removing
 them does not affect fan control.
 
-| Integration                    | Guide                                    | Can change settings?  |
-| ------------------------------ | ---------------------------------------- | --------------------- |
-| KDE Plasma 6 widget            | [plasmoid/README.md](plasmoid/README.md) | Yes                   |
-| Omarchy 4.0.4/4.5.0 bar module | [OMARCHY.md](OMARCHY.md)                 | No (opens the web UI) |
+| Integration                    | Guide                                    | Can change settings?                                                             |
+| ------------------------------ | ---------------------------------------- | -------------------------------------------------------------------------------- |
+| KDE Plasma 6 widget            | [plasmoid/README.md](plasmoid/README.md) | Yes                                                                              |
+| Omarchy 4.0.4–4.6.0 bar module | [OMARCHY.md](OMARCHY.md)                 | No (opens the web UI; `omarchy-launch-webapp http://127.0.0.1:5522/` also works) |
 
 Both installers use Python 3 for ownership checks so they never overwrite or
 remove another package's files.

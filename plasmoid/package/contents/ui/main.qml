@@ -11,15 +11,23 @@ import org.kde.plasma.plasmoid
 PlasmoidItem {
     id: root
 
+    width: Kirigami.Units.gridUnit * 44
+    height: Kirigami.Units.gridUnit * 30
+
     WidgetSettings {
         id: widgetSettings
     }
 
-    readonly property bool isPlanar: Plasmoid.formFactor === PlasmaCore.Types.Planar
+    readonly property alias backend: backendConnection
     readonly property bool inTray: Boolean(
         Plasmoid.containmentDisplayHints
         & PlasmaCore.Types.ContainmentForcesSquarePlasmoids
     )
+    readonly property bool inPanel: !inTray && (
+        Plasmoid.formFactor === PlasmaCore.Types.Horizontal
+        || Plasmoid.formFactor === PlasmaCore.Types.Vertical
+    )
+    readonly property bool isPlanar: !inTray && !inPanel
     readonly property bool iconOnlyCompact: !root.isPlanar
         && (root.inTray || widgetSettings.compactShowIcon)
     readonly property string webUiUrl: widgetSettings.webUiUrl
@@ -64,29 +72,29 @@ PlasmoidItem {
         | PlasmaCore.Types.ConfigurableBackground
     activationTogglesExpanded: true
 
-    switchWidth: root.isPlanar ? -1 : Kirigami.Units.iconSizes.enormous
-    switchHeight: root.isPlanar ? -1 : Kirigami.Units.iconSizes.enormous
+    switchWidth: (root.inPanel || root.inTray) ? -1 : Kirigami.Units.gridUnit * 22
+    switchHeight: (root.inPanel || root.inTray) ? -1 : Kirigami.Units.gridUnit * 20
 
     Plasmoid.status: {
-        if (!root.protocolCompatible) {
-            return PlasmaCore.Types.RequiresAttentionStatus
+        if (root.isOverheating || root.sensorFailure) {
+            return PlasmaCore.Types.NeedsAttentionStatus
         }
 
-        if (root.isOverheating) {
-            return PlasmaCore.Types.RequiresAttentionStatus
-        }
-
-        if (root.sensorFailure || root.restartRequired || root.telemetryUnavailable) {
-            return PlasmaCore.Types.RequiresAttentionStatus
-        }
-
-        if (backendConnection.isConnected) {
+        if (backendConnection.isConnected
+                || root.restartRequired
+                || root.telemetryUnavailable
+                || !root.protocolCompatible
+                || widgetSettings.configurationError.length > 0) {
             return PlasmaCore.Types.ActiveStatus
         }
 
         return PlasmaCore.Types.PassiveStatus
     }
     Plasmoid.icon: {
+        if (widgetSettings.configurationError.length > 0) {
+            return "dialog-error-symbolic"
+        }
+
         if (!root.protocolCompatible) {
             return "dialog-error-symbolic"
         }
@@ -107,117 +115,143 @@ PlasmoidItem {
             return "dialog-warning-symbolic"
         }
 
-        return "computer-laptop"
+        return "computer-laptop-symbolic"
     }
 
-    preferredRepresentation: root.isPlanar ? fullRepresentation : null
+    preferredRepresentation: (root.inPanel || root.inTray)
+        ? compactRepresentation
+        : (Plasmoid.formFactor === PlasmaCore.Types.Application
+            ? fullRepresentation
+            : null)
 
     toolTipMainText: Plasmoid.title
+    toolTipTextFormat: Text.PlainText
     BackendToolTip {
         id: backendToolTip
-        backend: backendConnection
+        backend: root.isPlanar ? null : backendConnection
+        active: !root.isPlanar
+        configurationError: widgetSettings.configurationError
     }
 
     toolTipSubText: backendToolTip.text
 
-    toolTipItem: Item {
-        implicitWidth: tipLayout.implicitWidth
-        implicitHeight: tipLayout.implicitHeight
+    Loader {
+        id: toolTipLoader
 
-        ColumnLayout {
-            id: tipLayout
-            anchors.fill: parent
-            spacing: Kirigami.Units.smallSpacing
+        visible: false
+        active: !root.isPlanar
 
-            RowLayout {
-                Layout.fillWidth: true
+        sourceComponent: Item {
+            Layout.maximumWidth: Kirigami.Units.gridUnit * 22
+            implicitWidth: Math.min(tipLayout.implicitWidth, Kirigami.Units.gridUnit * 22)
+                + Kirigami.Units.mediumSpacing * 2
+            implicitHeight: tipLayout.implicitHeight + Kirigami.Units.mediumSpacing * 2
+
+            ColumnLayout {
+                id: tipLayout
+                anchors.fill: parent
+                anchors.margins: Kirigami.Units.mediumSpacing
                 spacing: Kirigami.Units.smallSpacing
 
-                PlasmaComponents.Label {
-                    text: Plasmoid.title
-                    font.bold: true
+                RowLayout {
                     Layout.fillWidth: true
+                    spacing: Kirigami.Units.smallSpacing
+
+                    PlasmaComponents.Label {
+                        text: Plasmoid.title
+                        font.bold: true
+                        Layout.fillWidth: true
+                    }
+
+                    Rectangle {
+                        Layout.preferredWidth: Kirigami.Units.smallSpacing * 1.5
+                        Layout.preferredHeight: Layout.preferredWidth
+                        radius: Layout.preferredWidth / 2
+                        color: (root.isOverheating || root.sensorFailure || root.restartRequired
+                                || !root.protocolCompatible
+                                || widgetSettings.configurationError.length > 0)
+                            ? Kirigami.Theme.negativeTextColor
+                            : (root.isWarm || root.telemetryUnavailable || !root.fanControlAvailable
+                                ? Kirigami.Theme.neutralTextColor
+                                : (backendConnection.isConnected
+                                    ? Kirigami.Theme.positiveTextColor
+                                    : Kirigami.Theme.disabledTextColor))
+                    }
                 }
 
-                Rectangle {
-                    Layout.preferredWidth: Kirigami.Units.smallSpacing * 1.5
-                    Layout.preferredHeight: Layout.preferredWidth
-                    radius: Layout.preferredWidth / 2
-                    color: (root.isOverheating || root.sensorFailure || root.restartRequired
-                            || !root.protocolCompatible)
+                RowLayout {
+                    visible: root.hasActivity && !root.sensorFailure
+                    Layout.fillWidth: true
+                    spacing: Kirigami.Units.mediumSpacing
+
+                    PlasmaComponents.Label {
+                        text: root.activity != null
+                            ? i18n("CPU: %1\u00B0C", Math.round(root.activity.avgCPUTemp))
+                            : ""
+                        color: root.activity != null
+                            ? root.tempColor(Math.round(root.activity.avgCPUTemp))
+                            : Kirigami.Theme.textColor
+                        font.bold: true
+                    }
+
+                    PlasmaComponents.Label {
+                        text: root.activity != null
+                            ? i18n("GPU: %1\u00B0C", Math.round(root.activity.avgGPUTemp))
+                            : ""
+                        color: root.activity != null
+                            ? root.tempColor(Math.round(root.activity.avgGPUTemp))
+                            : Kirigami.Theme.textColor
+                        font.bold: true
+                    }
+
+                    PlasmaComponents.Label {
+                        text: root.activity != null
+                            ? (root.activity.appliedSpeed != null
+                                ? i18n("Fan: %1%", Math.round(root.activity.appliedSpeed))
+                                : i18n("Target: %1%", Math.round(root.activity.target)))
+                            : ""
+                        color: Kirigami.Theme.textColor
+                    }
+                }
+
+                PlasmaComponents.Label {
+                    visible: !root.hasActivity || root.sensorFailure || root.restartRequired
+                        || backendConnection.lastRequestError.length > 0
+                        || widgetSettings.configurationError.length > 0
+                    text: root.toolTipSubText
+                    textFormat: Text.PlainText
+                    color: widgetSettings.configurationError.length > 0
+                        || root.sensorFailure || root.restartRequired
                         ? Kirigami.Theme.negativeTextColor
-                        : (root.isWarm || root.telemetryUnavailable || !root.fanControlAvailable
-                            ? Kirigami.Theme.neutralTextColor
-                            : (backendConnection.isConnected
-                                ? Kirigami.Theme.positiveTextColor
-                                : Kirigami.Theme.disabledTextColor))
-                }
-            }
-
-            RowLayout {
-                visible: root.hasActivity && !root.sensorFailure
-                Layout.fillWidth: true
-                spacing: Kirigami.Units.mediumSpacing
-
-                PlasmaComponents.Label {
-                    text: root.activity != null
-                        ? i18n("CPU: %1\u00B0C", Math.round(root.activity.avgCPUTemp))
-                        : ""
-                    color: root.activity != null
-                        ? root.tempColor(Math.round(root.activity.avgCPUTemp))
-                        : Kirigami.Theme.textColor
-                    font.bold: true
+                        : Kirigami.Theme.disabledTextColor
+                    font: Kirigami.Theme.smallFont
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 22
                 }
 
                 PlasmaComponents.Label {
-                    text: root.activity != null
-                        ? i18n("GPU: %1\u00B0C", Math.round(root.activity.avgGPUTemp))
-                        : ""
-                    color: root.activity != null
-                        ? root.tempColor(Math.round(root.activity.avgGPUTemp))
-                        : Kirigami.Theme.textColor
-                    font.bold: true
+                    text: widgetSettings.configurationError.length > 0
+                        ? i18n("Open widget settings to configure a valid Server URL.")
+                        : !root.hasState || !root.protocolCompatible
+                            ? i18n("Fan controls are waiting for a compatible backend.")
+                            : !root.fanControlAvailable
+                                ? i18n("Fan control is unavailable on this system.")
+                                : root.isFixedMode
+                                    ? i18n("Fixed Mode (%1%) \u2022 Middle-click to switch to Auto",
+                                        root.backendState.fixedPercentage)
+                                    : i18n("Auto Mode (Curves) \u2022 Middle-click to switch to Fixed")
+                    color: Kirigami.Theme.disabledTextColor
+                    font: Kirigami.Theme.smallFont
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 22
                 }
-
-                PlasmaComponents.Label {
-                    text: root.activity != null
-                        ? (root.activity.appliedSpeed != null
-                            ? i18n("Fan: %1%", Math.round(root.activity.appliedSpeed))
-                            : i18n("Target: %1%", Math.round(root.activity.target)))
-                        : ""
-                    color: Kirigami.Theme.textColor
-                }
-            }
-
-            PlasmaComponents.Label {
-                visible: !root.hasActivity || root.sensorFailure || root.restartRequired
-                    || backendConnection.lastRequestError.length > 0
-                text: root.toolTipSubText
-                textFormat: Text.PlainText
-                color: root.sensorFailure || root.restartRequired
-                    ? Kirigami.Theme.negativeTextColor
-                    : Kirigami.Theme.disabledTextColor
-                font: Kirigami.Theme.smallFont
-                wrapMode: Text.WordWrap
-                Layout.fillWidth: true
-            }
-
-            PlasmaComponents.Label {
-                text: !root.hasState || !root.protocolCompatible
-                    ? i18n("Fan controls are waiting for a compatible backend.")
-                    : !root.fanControlAvailable
-                        ? i18n("Fan control is unavailable on this system.")
-                        : root.isFixedMode
-                            ? i18n("Fixed Mode (%1%) \u2022 Middle-click to switch to Auto",
-                                root.backendState.fixedPercentage)
-                            : i18n("Auto Mode (Curves) \u2022 Middle-click to switch to Fixed")
-                color: Kirigami.Theme.disabledTextColor
-                font: Kirigami.Theme.smallFont
-                wrapMode: Text.WordWrap
-                Layout.fillWidth: true
             }
         }
     }
+
+    toolTipItem: toolTipLoader.item
 
     BackendConnection {
         id: backendConnection
@@ -242,12 +276,12 @@ PlasmoidItem {
         backendConnection.setFixedMode(!root.isFixedMode)
     }
 
-    Plasmoid.onSecondaryActivated: root.toggleFanMode()
+    Connections {
+        target: Plasmoid
+        ignoreUnknownSignals: true
 
-    function openConfiguration() {
-        const action = Plasmoid.internalAction("configure")
-        if (action) {
-            action.trigger()
+        function onSecondaryActivated() {
+            root.toggleFanMode()
         }
     }
 
@@ -264,9 +298,12 @@ PlasmoidItem {
 
     fullRepresentation: FullRepresentation {
         backend: backendConnection
+        plasmoidItem: root
         webUiUrl: root.webUiUrl
         isPlanar: root.isPlanar
+        inTray: root.inTray
         warningTemp: root.warningTemp
+        configurationError: widgetSettings.configurationError
     }
 
     Plasmoid.contextualActions: [
@@ -274,7 +311,7 @@ PlasmoidItem {
             text: root.isFixedMode
                 ? i18nc("@action", "Switch to Auto Mode")
                 : i18nc("@action", "Switch to Fixed Mode")
-            icon.name: "view-refresh"
+            icon.name: "speedometer"
             enabled: root.hasState
                 && root.protocolCompatible
                 && root.fanControlAvailable
@@ -289,13 +326,9 @@ PlasmoidItem {
         PlasmaCore.Action {
             text: i18nc("@action", "Open Web UI")
             icon.name: "internet-web-browser"
+            priority: PlasmaCore.Action.HighPriority
             enabled: root.webUiUrl.length > 0
             onTriggered: root.openWebUi()
-        },
-        PlasmaCore.Action {
-            text: i18nc("@action", "Configure Widget")
-            icon.name: "configure"
-            onTriggered: root.openConfiguration()
         }
     ]
 }

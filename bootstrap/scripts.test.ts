@@ -692,8 +692,12 @@ describe.skipIf(process.platform === "win32")(
       );
       await writeFile(path.join(release, "alfc"), "new-binary");
       await writeFile(path.join(release, "alfc.config.json"), "default config");
-      await writeFile(path.join(release, "frontend/new.js"), "new asset");
-      await writeFile(path.join(release, "frontend/index.html"), "new entry");
+      await writeFile(path.join(release, "frontend/new.js"), "new asset", {
+        mode: 0o600,
+      });
+      await writeFile(path.join(release, "frontend/index.html"), "new entry", {
+        mode: 0o600,
+      });
       await writeFile(path.join(release, "omarchy/install.sh"), "user helper", {
         mode: 0o755,
       });
@@ -829,6 +833,16 @@ exit 0
         expect(
           await readFile(path.join(installed, "frontend/new.js"), "utf8"),
         ).toBe("new asset");
+        expect(
+          (await stat(path.join(installed, "frontend"))).mode & 0o777,
+        ).toBe(0o755);
+        expect(
+          (await stat(path.join(installed, "frontend/new.js"))).mode & 0o777,
+        ).toBe(0o644);
+        expect(
+          (await stat(path.join(installed, "frontend/index.html"))).mode &
+            0o777,
+        ).toBe(0o644);
         await expect(
           readFile(path.join(installed, "omarchy/obsolete.qml")),
         ).rejects.toThrow();
@@ -1069,6 +1083,43 @@ exit 0
 
     it("reports AUR pre-remove shutdown failure without disabling the running service", async () => {
       await prepare("systemd");
+      const rebasedHelper = path.join(directory, "alfc-package-stop");
+      const rebasedInstall = path.join(directory, "alfc.install");
+      const systemdRoot = path.join(directory, "run/systemd/system");
+      await writeFile(
+        rebasedHelper,
+        (
+          await readFile(
+            path.join(repositoryRoot, "aur/alfc-package-stop"),
+            "utf8",
+          )
+        ).replaceAll("/run/systemd/system", systemdRoot),
+        { mode: 0o755 },
+      );
+      await writeFile(
+        rebasedInstall,
+        (await readFile(path.join(repositoryRoot, "aur/alfc.install"), "utf8"))
+          .replaceAll("/run/systemd/system", systemdRoot)
+          .replaceAll(
+            "/usr/share/libalpm/scripts/alfc-package-stop",
+            rebasedHelper,
+          ),
+      );
+      await writeFile(
+        path.join(commandDir, "systemctl"),
+        `#!/bin/sh
+printf '%s\\n' "$0 $*" >> "$ALFC_TEST_LOG"
+if [ "$1" = show ]; then
+  printf 'LoadState=loaded\\nFragmentPath=/usr/lib/systemd/system/alfc.service\\nExecStart={ path=/usr/lib/alfc/alfc ; argv[]=/usr/lib/alfc/alfc ; ignore_errors=no ; pid=0 }\\n'
+  exit 0
+fi
+if [ "$1" = stop ]; then
+  exit 1
+fi
+exit 0
+`,
+        { mode: 0o755 },
+      );
       await expect(
         execute(
           "bash",
@@ -1076,19 +1127,13 @@ exit 0
             "-c",
             'source "$1"; pre_remove',
             "alfc-aur-hook-test",
-            path.join(repositoryRoot, "aur/alfc.install"),
+            rebasedInstall,
           ],
           {
             env: {
               ...process.env,
               PATH: commandDir + path.delimiter + process.env.PATH,
               ALFC_TEST_LOG: log,
-              ALFC_TEST_INSTALLED: installed,
-              ALFC_TEST_SERVICE_FILE: path.join(
-                directory,
-                "etc/systemd/system/alfc.service",
-              ),
-              ALFC_TEST_STOP_FAIL: "1",
             },
           },
         ),
@@ -1443,10 +1488,15 @@ exit 0
       for (const [source, target, mode] of [
         [
           "alfc-stop-service.hook",
-          "usr/share/libalpm/hooks/alfc-stop-service.hook",
+          "usr/share/libalpm/hooks/50-alfc-stop-service.hook",
           0o644,
         ],
-        ["alfc-package-stop", "usr/lib/alfc/alfc-package-stop", 0o755],
+        [
+          "alfc-package-stop",
+          "usr/share/libalpm/scripts/alfc-package-stop",
+          0o755,
+        ],
+        ["alfc.desktop", "usr/share/applications/alfc.desktop", 0o644],
       ] as const) {
         expect(await readFile(path.join(packageDir, target))).toEqual(
           await readFile(path.join(repositoryRoot, "aur", source)),
@@ -1455,15 +1505,29 @@ exit 0
           mode,
         );
       }
+      expect(
+        await readFile(
+          path.join(packageDir, "etc/alfc/alfc.config.json"),
+          "utf8",
+        ),
+      ).toBe("fixture");
+      await expect(
+        stat(path.join(packageDir, "usr/lib/alfc/alfc.config.json")),
+      ).rejects.toThrow();
       const hook = await readFile(
-        path.join(packageDir, "usr/share/libalpm/hooks/alfc-stop-service.hook"),
+        path.join(
+          packageDir,
+          "usr/share/libalpm/hooks/50-alfc-stop-service.hook",
+        ),
         "utf8",
       );
       expect(hook).toMatch(/^Operation = Upgrade$/m);
       expect(hook).toMatch(/^Operation = Remove$/m);
       expect(hook).toMatch(/^When = PreTransaction$/m);
       expect(hook).toMatch(/^AbortOnFail$/m);
-      expect(hook).toMatch(/^Exec = \/usr\/lib\/alfc\/alfc-package-stop$/m);
+      expect(hook).toMatch(
+        /^Exec = \/usr\/share\/libalpm\/scripts\/alfc-package-stop$/m,
+      );
       expect(await readlink(path.join(packageDir, "usr/bin/alfc"))).toBe(
         "/usr/lib/alfc/alfc",
       );
@@ -1498,12 +1562,7 @@ exit 0
           "utf8",
         ),
       ).toBe(
-        (
-          await readFile(
-            path.join(repositoryRoot, "bootstrap/scripts/linux/alfc.service"),
-            "utf8",
-          )
-        ).replaceAll("@@INSTALL_DIR@@", "/usr/lib/alfc"),
+        await readFile(path.join(repositoryRoot, "aur/alfc.service"), "utf8"),
       );
       for (const name of [
         "common/PROTOCOL.md",

@@ -220,18 +220,20 @@ describe("windows WMI FFI adapter", () => {
     expect(mockDlopen).not.toHaveBeenCalled();
   });
 
-  it("rejects an incompatible native output ABI before executing hardware calls", async () => {
+  it("rejects an incompatible native output ABI immediately without retrying", async () => {
     mockSymbols.wmi_abi_version.mockReturnValue(1);
     const acpi = await import("./acpi");
     await expect(acpi.wmiInit()).rejects.toThrow(/incompatible ABI/);
+    expect(mockSymbols.wmi_abi_version).toHaveBeenCalledTimes(1);
     expect(mockSymbols.wmi_init).not.toHaveBeenCalled();
+    expect(Bun.sleep).not.toHaveBeenCalled();
     expect(mockClose).toHaveBeenCalledTimes(1);
     await expect(acpi.getCall("0xe1", "getCpuTemp")).rejects.toThrow(
       /not initialized/,
     );
   });
 
-  it("retries wmiInit up to 3 times and surfaces native error text", async () => {
+  it("retries wmiInit up to 3 times with 1s backoff and surfaces native error text", async () => {
     lastErrorText = "ConnectServer ROOT\\WMI failed: 0x8004100E";
     mockSymbols.wmi_init
       .mockReturnValueOnce(-1)
@@ -241,11 +243,34 @@ describe("windows WMI FFI adapter", () => {
     const acpi = await import("./acpi");
     await acpi.wmiInit();
     expect(mockSymbols.wmi_init).toHaveBeenCalledTimes(3);
+    expect(Bun.sleep).toHaveBeenCalledTimes(2);
+    expect(Bun.sleep).toHaveBeenNthCalledWith(1, 1_000);
+    expect(Bun.sleep).toHaveBeenNthCalledWith(2, 1_000);
 
     mockSymbols.wmi_init.mockReturnValue(-1);
     await expect(acpi.wmiInit()).rejects.toThrow(
       "WMI init failed: ConnectServer ROOT\\WMI failed: 0x8004100E",
     );
+  });
+
+  it("stops wmiInit retries before exceeding the 15s deadline", async () => {
+    let now = 1_000;
+    const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => now);
+    mockSymbols.wmi_init.mockImplementation(() => {
+      // Simulate a slow WMI enumeration taking 8s per attempt.
+      now += 8_000;
+      return -1;
+    });
+    try {
+      const acpi = await import("./acpi");
+      await expect(acpi.wmiInit()).rejects.toThrow(/WMI init failed/);
+      // Attempt 1 (t=9s) retries after 1s; attempt 2 (t=17s >= 16s deadline) stops.
+      expect(mockSymbols.wmi_init).toHaveBeenCalledTimes(2);
+      expect(Bun.sleep).toHaveBeenCalledTimes(1);
+      expect(mockClose).toHaveBeenCalledTimes(1);
+    } finally {
+      nowSpy.mockRestore();
+    }
   });
 
   it("routes single-Data calls through wmi_set and wmi_get with pointer caching", async () => {

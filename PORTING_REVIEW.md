@@ -77,7 +77,7 @@ intact, with project/reporting links clarified.
 ## Pre-merge toolchain and repeatable checks
 
 Bun 1.4.3 was confirmed as the latest stable npm release during the 2026-10-14
-audit (later updated to Bun 1.4.4 in `package.json` and workflows). Node.js 24.11 or newer within major 24 runs development
+audit (later updated to Bun 1.4.5 in `package.json` and workflows). Node.js 24.11 or newer within major 24 runs development
 tooling; production executables embed Bun. The root Node engine matches the
 major 24 used by CI. Node-shebang CLIs retain Node execution under `bun run`/`bunx`.
 A forced-Bun test probe fails at the current whole-global fixture replacement;

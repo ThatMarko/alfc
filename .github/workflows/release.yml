@@ -15,7 +15,7 @@ permissions:
 jobs:
   build-linux:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -46,13 +46,56 @@ jobs:
       - name: Run checks
         run: bun run all-checks
 
+      - name: Verify compiled Linux binary dynamic dependencies
+        run: readelf -d server/dist/alfc | grep NEEDED
+
+      - name: Verify AUR packaging shell syntax
+        run: |
+          bash -n aur/PKGBUILD
+          bash -n aur/alfc.install
+          sh -n aur/alfc-package-stop
+
+      - name: Install browser for UI protocol checks
+        run: bunx playwright install --with-deps chromium
+
+      - name: Verify web UI against backend protocol scenarios
+        run: bun run test:web
+
+      - name: Setup Python for cross-client Qt integration
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+
+      - name: Install Qt protocol client runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y libegl1 libgl1
+          python -m pip install "PySide6==6.12.0"
+
+      - name: Verify web and Qt against production protocol handlers
+        run: bun run test:integration
+
       - name: Verify documentation links
         run: bun run check:docs
+
+      - name: Verify per-user Plasma installation and removal
+        run: python3 plasmoid/test_install.py
+
+      - name: Verify per-user Omarchy installation and removal
+        run: python3 omarchy/test_install.py
 
       - name: Verify WMI output packing
         run: |
           c++ -std=c++17 -Wall -Wextra -Werror server/native/windows/wmidll/WmiOutput.test.cpp -o /tmp/alfc-wmi-output-test
           /tmp/alfc-wmi-output-test
+
+      - name: Setup .NET for CPU tuning export checks
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Verify CPU tuning native exports
+        run: dotnet run --project server/native/windows/cpuoc-dotnet/CPUOC.Tests.csproj
 
       - name: Get version from tag
         id: version
@@ -101,6 +144,9 @@ jobs:
           cp common/*.md "${RELEASE_DIR}/common/"
           cp aur/README.md "${RELEASE_DIR}/aur/"
           cp assets/screenshot.png "${RELEASE_DIR}/assets/"
+
+          # Validate staged release documentation links and anchors
+          python3 tools/check_docs.py "${RELEASE_DIR}"
 
           # Create archive
           tar -czf "${RELEASE_DIR}.tar.gz" "${RELEASE_DIR}"
@@ -168,6 +214,14 @@ jobs:
           cl /nologo /EHsc WmiNative.test.cpp /Fe:"%RUNNER_TEMP%\alfc-wmi-native-test.exe" /link ole32.lib oleaut32.lib wbemuuid.lib
           if errorlevel 1 exit /b 1
           "%RUNNER_TEMP%\alfc-wmi-native-test.exe"
+
+      - name: Setup .NET for CPU tuning export checks
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Verify CPU tuning native exports
+        run: dotnet run --project server/native/windows/cpuoc-dotnet/CPUOC.Tests.csproj
 
       - name: Download WinSW
         run: |

@@ -167,7 +167,11 @@ function shutdown(code: number): Promise<void> {
 }
 
 // Register safety handlers before initialization can start changing hardware.
-for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
+const shutdownSignals: readonly NodeJS.Signals[] =
+  process.platform === "win32"
+    ? ["SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"]
+    : ["SIGINT", "SIGTERM", "SIGHUP"];
+for (const signal of shutdownSignals) {
   process.on(signal, () => {
     console.log(`[Server] Received ${signal}, shutting down...`);
     void shutdown(0);
@@ -194,6 +198,8 @@ async function runServer() {
 
   const options = {
     port: PORT,
+    development: isDev,
+    maxRequestBodySize: 64 * 1024,
 
     fetch: createHttpHandler({
       frontendDir,
@@ -201,6 +207,11 @@ async function runServer() {
       isReady: () => isReady,
       isShuttingDown: () => isShuttingDown,
     }),
+
+    error(error: Bun.ErrorLike) {
+      console.error("[Server] HTTP error:", error);
+      return new Response("Internal Server Error", { status: 500 });
+    },
 
     websocket: websocketHandlers,
   } satisfies Bun.Serve.Options<undefined>;

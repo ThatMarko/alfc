@@ -7,5 +7,5 @@ Target = alfc-bin
 [Action]
 Description = Stopping ALFC before changing its installed files...
 When = PreTransaction
-Exec = /usr/lib/alfc/alfc-package-stop
+Exec = /usr/share/libalpm/scripts/alfc-package-stop
 AbortOnFail

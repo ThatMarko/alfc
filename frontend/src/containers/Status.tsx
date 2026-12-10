@@ -1,16 +1,45 @@
+import { useState } from "react";
+import type { FanControlActivity } from "../../../common/types";
+import {
+  tableToCurvePoints,
+  targetSpeedAt,
+} from "../components/fanCurveGraphHelpers";
 import { InfoTooltip } from "../components/InfoTooltip";
-import { useWebSocket } from "../utils/useWebSocket";
+import { useBackendActivity, useBackendState } from "../utils/useWebSocket";
+
+const CRITICAL_TRIGGER_C = 95;
+const CRITICAL_RELEASE_C = 90;
+
+function formatPercent(value: number): string {
+  return String(Number(value.toFixed(1)));
+}
 
 export function Status({ disabled }: { disabled: boolean }) {
-  const {
-    isConnected,
-    state,
-    activity,
-    isActivityStale,
-    activityStaleSeconds,
-  } = useWebSocket();
+  const { isConnected, state } = useBackendState();
+  const { activity, isActivityStale, activityStaleSeconds } =
+    useBackendActivity();
   const readings = disabled ? null : activity;
   const sensorFailure = readings?.sensorFailure === true;
+
+  const [lastReadings, setLastReadings] = useState<FanControlActivity | null>(
+    null,
+  );
+  const [thermalLatched, setThermalLatched] = useState(false);
+
+  if (readings !== lastReadings) {
+    setLastReadings(readings);
+    if (!readings || sensorFailure) {
+      if (thermalLatched) setThermalLatched(false);
+    } else {
+      const maxTemp = Math.max(readings.avgCPUTemp, readings.avgGPUTemp);
+      if (maxTemp >= CRITICAL_TRIGGER_C) {
+        if (!thermalLatched) setThermalLatched(true);
+      } else if (maxTemp < CRITICAL_RELEASE_C) {
+        if (thermalLatched) setThermalLatched(false);
+      }
+    }
+  }
+
   const fixedRetainingPresetOnSensorFailure =
     sensorFailure &&
     state?.doFixedSpeed === true &&
@@ -19,10 +48,50 @@ export function Status({ disabled }: { disabled: boolean }) {
     Math.round(readings.target) === state.fixedPercentage;
   const telemetryStale = !disabled && isConnected && isActivityStale;
   const unconfirmed = readings !== null && readings.appliedSpeed === null;
+
+  const maxTemp = readings
+    ? Math.max(readings.avgCPUTemp, readings.avgGPUTemp)
+    : null;
+
+  const expectedNormalTarget = (() => {
+    if (!readings || !state) return null;
+    if (state.doFixedSpeed) return state.fixedPercentage;
+    const cpuTarget = targetSpeedAt(
+      tableToCurvePoints(state.cpuFanTable),
+      readings.avgCPUTemp,
+      false,
+    );
+    const gpuTarget = targetSpeedAt(
+      tableToCurvePoints(state.gpuFanTable),
+      readings.avgGPUTemp,
+      false,
+    );
+    return Math.max(cpuTarget, gpuTarget);
+  })();
+
+  const inferredThermalOverride =
+    readings !== null &&
+    !sensorFailure &&
+    !disabled &&
+    maxTemp !== null &&
+    maxTemp >= CRITICAL_RELEASE_C &&
+    Math.round(readings.target) === 100 &&
+    expectedNormalTarget !== null &&
+    expectedNormalTarget < 100;
+
   const criticalThermalOverride =
     readings !== null &&
     !sensorFailure &&
-    Math.max(readings.avgCPUTemp, readings.avgGPUTemp) >= 95;
+    maxTemp !== null &&
+    (maxTemp >= CRITICAL_TRIGGER_C ||
+      (thermalLatched && maxTemp >= CRITICAL_RELEASE_C) ||
+      inferredThermalOverride);
+
+  const isRamping =
+    readings !== null &&
+    readings.appliedSpeed !== null &&
+    Math.round(readings.appliedSpeed) !== Math.round(readings.target);
+
   const status = !isConnected
     ? "Offline"
     : disabled
@@ -69,18 +138,29 @@ export function Status({ disabled }: { disabled: boolean }) {
         <div className="metric">
           <dt>Current target</dt>
           <dd>
-            {readings?.target ?? "—"}
+            {readings ? formatPercent(readings.target) : "—"}
             <small>%</small>
           </dd>
         </div>
         <div className="metric">
           <dt>Last applied command</dt>
           <dd data-unconfirmed={unconfirmed}>
-            {unconfirmed ? "Unconfirmed" : (readings?.appliedSpeed ?? "—")}
+            {unconfirmed
+              ? "Unconfirmed"
+              : readings !== null && readings.appliedSpeed !== null
+                ? formatPercent(readings.appliedSpeed)
+                : "—"}
             {!unconfirmed && <small>%</small>}
           </dd>
         </div>
       </dl>
+      {isRamping && readings.appliedSpeed !== null && (
+        <p className="metric-note">
+          {readings.appliedSpeed > readings.target
+            ? "Ramping down toward target (cool-down waits ~60s)."
+            : "Ramping up toward target."}
+        </p>
+      )}
       {telemetryStale && (
         <p className="telemetry-notice" role="alert">
           Telemetry is stale. The backend has not sent readings for 10 seconds.{" "}
@@ -96,10 +176,11 @@ export function Status({ disabled }: { disabled: boolean }) {
             : "Sensor error. Temperature readings are stale. The backend is applying its fail-hot sensor failure policy while sensors are unavailable."}
         </p>
       )}
-      {criticalThermalOverride && (
+      {criticalThermalOverride && maxTemp !== null && (
         <p className="telemetry-notice" role="alert">
-          Critical temperature reached (≥95°C). Fans are commanded to 100%
-          emergency speed.
+          {maxTemp >= CRITICAL_TRIGGER_C
+            ? "Critical temperature reached (≥95°C). Fans are commanded to 100% emergency speed."
+            : "Critical thermal override active until temperatures drop below 90°C. Fans remain at 100% emergency speed."}
         </p>
       )}
       {unconfirmed && (

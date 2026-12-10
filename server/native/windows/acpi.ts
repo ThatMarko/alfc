@@ -209,6 +209,10 @@ function usesNamedPath(args: Args | undefined): boolean {
   return keys.length > 0 && !(keys.length === 1 && keys[0] === "Data");
 }
 
+const WMI_INIT_MAX_ATTEMPTS = 3;
+const WMI_INIT_RETRY_BACKOFF_MS = 1_000;
+const WMI_INIT_DEADLINE_MS = 15_000;
+
 async function initialize() {
   if (isClosed) {
     throw new Error("WMI library is already closed");
@@ -224,14 +228,17 @@ async function initialize() {
     );
   }
 
+  const deadline = Date.now() + WMI_INIT_DEADLINE_MS;
   let attempt = 0;
-  while (attempt < 3) {
+  while (attempt < WMI_INIT_MAX_ATTEMPTS) {
     if (isClosed) throw new Error("WMI library is already closed");
+    let nonRetryable = false;
     try {
       // dlopen stays in the retry loop so a transiently locked DLL
       // (e.g. antivirus scan) can recover on the next attempt.
       const current = (lib ??= openWmiLibrary());
       if (current.symbols.wmi_abi_version() !== 2) {
+        nonRetryable = true;
         throw new Error(
           "WmiDll.dll has an incompatible ABI; rebuild or reinstall ALFC",
         );
@@ -245,7 +252,12 @@ async function initialize() {
     } catch (e) {
       isInitialized = false;
       attempt++;
-      if (attempt >= 3 || isPoisoned) {
+      if (
+        nonRetryable ||
+        attempt >= WMI_INIT_MAX_ATTEMPTS ||
+        isPoisoned ||
+        Date.now() + WMI_INIT_RETRY_BACKOFF_MS >= deadline
+      ) {
         console.error(`WMI init attempt ${attempt} failed. No more retries.`);
         // A later explicit initialization can retry, but a failed attempt must
         // never leave an apparently usable library or retain native resources.
@@ -256,8 +268,10 @@ async function initialize() {
         }
         throw e;
       }
-      console.log(`WMI init attempt ${attempt} failed. Retrying in 2s...`);
-      await Bun.sleep(2000);
+      console.log(
+        `WMI init attempt ${attempt} failed. Retrying in ${WMI_INIT_RETRY_BACKOFF_MS / 1000}s...`,
+      );
+      await Bun.sleep(WMI_INIT_RETRY_BACKOFF_MS);
     }
   }
 }

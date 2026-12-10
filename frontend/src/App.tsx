@@ -5,11 +5,11 @@ import { FixedSpeed } from "./containers/FixedSpeed";
 import { RawUI } from "./containers/RawUI";
 import { Toggles } from "./containers/Toggles";
 import { Status } from "./containers/Status";
-import { useBackendCommand, useWebSocket } from "./utils/useWebSocket";
+import { useBackendCommand, useBackendState } from "./utils/useWebSocket";
 import { UpdateNotification } from "./components/UpdateNotification";
 
 function App() {
-  const { isConnected, state } = useWebSocket();
+  const { isConnected, state } = useBackendState();
   const { isPending, runCommand } = useBackendCommand();
   const doFixedSpeed = state?.doFixedSpeed ?? false;
   const isFanControlAvailable = state?.isFanControlAvailable !== false;
@@ -54,7 +54,6 @@ function App() {
           <div className="mode-options">
             <button
               type="button"
-              aria-label="Switch to auto mode"
               aria-pressed={!doFixedSpeed}
               disabled={disabled}
               onClick={() => changeMode(false)}
@@ -63,7 +62,6 @@ function App() {
             </button>
             <button
               type="button"
-              aria-label="Switch to fixed mode"
               aria-pressed={doFixedSpeed}
               disabled={disabled}
               onClick={() => changeMode(true)}
@@ -71,10 +69,7 @@ function App() {
               Fixed speed
             </button>
           </div>
-          <p
-            className="mode-description"
-            role={isPending ? "status" : undefined}
-          >
+          <p className="mode-description" role="status" aria-live="polite">
             {isPending
               ? "Confirming the mode change…"
               : doFixedSpeed
