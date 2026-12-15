@@ -1,7 +1,10 @@
 import React, { useMemo, useRef, useState } from "react";
 import { MessageToServerKind } from "../../../common/types";
-import { managedFanMethods } from "../../../common/methods";
-import { getMethods, setMethods } from "../data/mof";
+import {
+  getMethods,
+  managedFanMethods,
+  setMethods,
+} from "../../../common/methods";
 import { parseIntegerInRange, validationToast } from "../utils/misc";
 import { useBackendCommand, useBackendState } from "../utils/useWebSocket";
 

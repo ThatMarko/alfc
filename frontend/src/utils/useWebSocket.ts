@@ -34,8 +34,6 @@ export type BackendActivity = {
   activityStaleSeconds: number | null;
 };
 
-export type BackendConnection = BackendActions & BackendState & BackendActivity;
-
 export const BackendActionsContext = createContext<BackendActions | null>(null);
 export const BackendStateContext = createContext<BackendState | null>(null);
 export const BackendActivityContext = createContext<BackendActivity | null>(
@@ -60,13 +58,6 @@ export function useBackendActivity(): BackendActivity {
   if (!backendActivity)
     throw new Error("The backend connection provider is missing.");
   return backendActivity;
-}
-
-export function useWebSocket(): BackendConnection {
-  const actions = useBackendActions();
-  const backendState = useBackendState();
-  const backendActivity = useBackendActivity();
-  return { ...actions, ...backendState, ...backendActivity };
 }
 
 function isDisabledElement(element: HTMLElement): boolean {

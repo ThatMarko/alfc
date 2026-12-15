@@ -1,4 +1,4 @@
-import { getMethods, setMethods } from "./mof";
+import { getMethods, setMethods } from "./methods";
 
 type MethodMap = typeof getMethods | typeof setMethods;
 type MethodDefinition = MethodMap[string];
