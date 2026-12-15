@@ -1,10 +1,10 @@
 # ALFC contributor instructions
 
 These instructions describe the merged mainline implementation on `master`.
-PR #1 merged as `79791f67b7c544b9a9f61e168a88bce5f22fc085`. Discover the
-remote default branch and current revision before starting; use applicable nested
-`AGENTS.md` files and preserve unrelated user work. Base follow-up work on the
-current default branch and respect its protections and review process.
+Discover the remote default branch and current revision before starting; use
+applicable nested `AGENTS.md` files and preserve unrelated user work. Base
+follow-up work on the current default branch and respect its protections and
+review process.
 
 ## Repository map
 

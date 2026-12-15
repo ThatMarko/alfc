@@ -208,9 +208,8 @@ and telemetry-confirmed output are separate facts.
 
 ## Pull requests
 
-Discover the remote default branch (`master` at the merged PR #1 baseline),
-fetch it, inspect the working tree, and base follow-up changes on its current
-revision. Do not rename it to match the colloquial name “main.” Preserve user
+Discover the remote default branch (`master`), fetch it, inspect the working
+tree, and base follow-up changes on its current revision. Do not rename it to match the colloquial name “main.” Preserve user
 changes and use a review branch when required by protections or review practice;
 do not force-push, merge automatically, or publish releases as routine maintenance. Keep commits focused and
 use conventional messages such as `fix(windows): ...` or `docs: ...`.
