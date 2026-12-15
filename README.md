@@ -10,8 +10,7 @@ KDE Plasma 6 widget and an Omarchy status-bar module.
 
 This fork builds on
 [Andreas Opferkuch's original project](https://github.com/s-h-a-d-o-w/alfc).
-The current implementation from [PR #1](https://github.com/ThatMarko/alfc/pull/1)
-is merged into the default branch, `master`. Package metadata on `master` says
+The current implementation is merged into the default branch, `master`. Package metadata on `master` says
 `2.0.0-alpha.8`, the next prerelease being prepared; the latest published
 release, checked on 2026-11-06, is still the
 [v2.0.0-alpha.7 prerelease](https://github.com/ThatMarko/alfc/releases/tag/v2.0.0-alpha.7),

@@ -226,7 +226,7 @@ backend, not a full Omarchy shell or physical-device result.
 Before declaring full desktop validation on the supported release, record:
 
 1. Real Omarchy package versions (v4.6.0 or the then-current release, plus
-   v4.0.4/v4.5.0 if still claimed) and successful module load using system Qt.
+   v4.0.4/v4.5.0) and successful module load using system Qt.
 2. Login without the service, late service startup, sleep/resume, service restart,
    shell configuration reload, and repeated removal/reinstallation.
 3. Horizontal/vertical bars, multiple monitors, keyboard focus, font scaling
@@ -241,7 +241,7 @@ Full Omarchy-session and physical-device evidence remains a manual release gate.
 
 ## Version-matched official sources
 
-- [Omarchy latest release](https://github.com/omacom/omarchy/releases/latest), checked against [v4.0.4](https://github.com/omacom/omarchy/releases/tag/v4.0.4) and [v4.5.0](https://github.com/omacom/omarchy/releases/tag/v4.5.0).
+- [Omarchy latest release](https://github.com/omacom/omarchy/releases/latest), checked against [v4.0.4](https://github.com/omacom/omarchy/releases/tag/v4.0.4), [v4.5.0](https://github.com/omacom/omarchy/releases/tag/v4.5.0), and [v4.6.0](https://github.com/omacom/omarchy/releases/tag/v4.6.0).
 - [v4.5.0 shell API](https://github.com/omacom/omarchy/blob/v4.5.0/docs/omarchy-shell.md), [custom module documentation](https://github.com/omacom/omarchy/blob/v4.5.0/shell/plugins/bar/README.md), and [top-bar manual](https://github.com/omacom/omarchy/blob/v4.5.0/manual/05-the-top-bar.md).
 - [v4.0.4 top-bar manual](https://github.com/omacom/omarchy/blob/v4.0.4/manual/05-the-top-bar.md).
 - [v4.0.4 shell API](https://github.com/omacom/omarchy/blob/v4.0.4/docs/omarchy-shell.md) and [custom module implementation/documentation](https://github.com/omacom/omarchy/blob/v4.0.4/shell/plugins/bar/README.md).

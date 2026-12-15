@@ -12,6 +12,7 @@ Do not run install/uninstall against the development host during verification.
 | `scripts/linux/install.sh`, `uninstall.sh`, `run.sh` | Linux service management and foreground execution                   |
 | `scripts/linux/alfc.service`                         | Shared systemd template; AUR substitutes its installation directory |
 | `scripts.test.ts`                                    | Isolated script execution and wrapper shutdown regression checks    |
+| `version-sync.test.ts`                               | Manifest and KPackage release-version equality check                |
 
 ## Safety and lifecycle
 
