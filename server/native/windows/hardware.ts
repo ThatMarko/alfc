@@ -34,27 +34,36 @@ class HardwareChannel {
   private worker: Worker | undefined;
   private failure: Error | undefined;
   private closed = false;
+  private workerRetired = false;
   private cleanupPromise: Promise<void> | undefined;
 
   constructor(private readonly name: ChannelName) {}
 
+  private retireWorker() {
+    if (!this.worker || this.workerRetired) return;
+    this.workerRetired = true;
+    // Native AOT libraries cannot be unloaded. Keep the CPU worker and its
+    // DLL rooted until process exit even if a native operation is stuck.
+    this.worker.unref();
+    if (this.name === "wmi") this.worker.terminate();
+  }
+
   private fail(error: Error) {
-    if (!this.failure) {
-      this.failure = Object.assign(
-        new Error(
-          `RESTART_REQUIRED: Windows ${this.name} hardware failed: ${error.message}`,
-        ),
-        { restartRequired: true, channel: this.name },
-      );
-      for (const listener of failureListeners) {
-        try {
-          listener(this.name, this.failure);
-        } catch (listenerError) {
-          console.error(
-            "[Native] Failed to report hardware failure:",
-            listenerError,
-          );
-        }
+    if (this.failure) return;
+    this.failure = Object.assign(
+      new Error(
+        `RESTART_REQUIRED: Windows ${this.name} hardware failed: ${error.message}`,
+      ),
+      { restartRequired: true, channel: this.name },
+    );
+    for (const listener of failureListeners) {
+      try {
+        listener(this.name, this.failure);
+      } catch (listenerError) {
+        console.error(
+          "[Native] Failed to report hardware failure:",
+          listenerError,
+        );
       }
     }
     for (const request of this.pending.values()) {
@@ -62,10 +71,7 @@ class HardwareChannel {
       request.reject(this.failure);
     }
     this.pending.clear();
-    // Native AOT libraries cannot be unloaded. Keep the CPU worker and its
-    // DLL rooted until process exit even if a native operation is stuck.
-    this.worker?.unref();
-    if (this.name === "wmi") this.worker?.terminate();
+    this.retireWorker();
   }
 
   private requireWorker() {
@@ -142,7 +148,7 @@ class HardwareChannel {
         // There is nothing to unload or restore in the Native AOT adapter.
         // In particular, never terminate its worker while the runtime lives.
         this.closed = true;
-        this.worker?.unref();
+        this.retireWorker();
         for (const request of this.pending.values()) {
           clearTimeout(request.timer);
           request.reject(new Error("Windows CPU tuning services are closed"));
@@ -156,8 +162,7 @@ class HardwareChannel {
         }
       } finally {
         this.closed = true;
-        this.worker?.unref();
-        if (this.name === "wmi") this.worker?.terminate();
+        this.retireWorker();
       }
     })();
     return this.cleanupPromise;

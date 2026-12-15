@@ -107,6 +107,22 @@ describe("Windows hardware worker bridge", () => {
       "restart ALFC",
     );
     expect(FakeWorker.instances).toHaveLength(1);
+    await hardware.wmiCleanup();
+    expect(FakeWorker.instances[0]?.terminate).toHaveBeenCalledOnce();
+  });
+
+  it("retires a timed-out WMI cleanup without terminating twice", async () => {
+    const hardware = await import("./hardware");
+    const init = hardware.wmiInit();
+    const worker = FakeWorker.instances[0]!;
+    worker.respond({ id: 1, ok: true });
+    await init;
+
+    const cleanup = hardware.wmiCleanup();
+    const rejection = expect(cleanup).rejects.toThrow("timed out");
+    await vi.advanceTimersByTimeAsync(2000);
+    await rejection;
+    expect(worker.terminate).toHaveBeenCalledOnce();
   });
 
   it("performs native cleanup on its worker before terminating it", async () => {
