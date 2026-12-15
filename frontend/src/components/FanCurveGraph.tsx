@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import type { FanTableItems } from "../containers/FanTable";
 import { useBackendActivity } from "../utils/useWebSocket";
 import {
@@ -37,25 +38,42 @@ export function FanCurveGraph({
   isFixedMode = false,
   draftError = null,
 }: FanCurveGraphProps) {
-  const draft = parseCurveDraft(items);
-  const canPlotDraft =
-    draft.points.length > 0 && draft.isOrdered && !draft.hasInvalid;
-  const savedPoints = savedTable ? tableToCurvePoints(savedTable) : [];
-
-  const stepCoords = canPlotDraft ? buildStepCoords(draft.points) : [];
-  const linePoints = coordsToPolyline(stepCoords);
-  const emergencyPoints = canPlotDraft
-    ? coordsToPolyline(buildEmergencyStepCoords(draft.points))
-    : "";
-  const areaPoints =
-    stepCoords.length > 0
-      ? `${xForTemp(0).toFixed(1)},${yForSpeed(0).toFixed(1)} ${linePoints} ${xForTemp(EMERGENCY_TEMP).toFixed(1)},${yForSpeed(0).toFixed(1)}`
+  const {
+    draft,
+    canPlotDraft,
+    savedPoints,
+    linePoints,
+    emergencyPoints,
+    areaPoints,
+    ghostPoints,
+  } = useMemo(() => {
+    const draft = parseCurveDraft(items);
+    const canPlotDraft =
+      draft.points.length > 0 && draft.isOrdered && !draft.hasInvalid;
+    const savedPoints = savedTable ? tableToCurvePoints(savedTable) : [];
+    const stepCoords = canPlotDraft ? buildStepCoords(draft.points) : [];
+    const linePoints = coordsToPolyline(stepCoords);
+    const emergencyPoints = canPlotDraft
+      ? coordsToPolyline(buildEmergencyStepCoords(draft.points))
       : "";
-
-  const ghostPoints =
-    hasUnsavedChanges && savedPoints.length > 0
-      ? coordsToPolyline(buildStepCoords(savedPoints))
-      : "";
+    const areaPoints =
+      stepCoords.length > 0
+        ? `${xForTemp(0).toFixed(1)},${yForSpeed(0).toFixed(1)} ${linePoints} ${xForTemp(EMERGENCY_TEMP).toFixed(1)},${yForSpeed(0).toFixed(1)}`
+        : "";
+    const ghostPoints =
+      hasUnsavedChanges && savedPoints.length > 0
+        ? coordsToPolyline(buildStepCoords(savedPoints))
+        : "";
+    return {
+      draft,
+      canPlotDraft,
+      savedPoints,
+      linePoints,
+      emergencyPoints,
+      areaPoints,
+      ghostPoints,
+    };
+  }, [items, savedTable, hasUnsavedChanges]);
 
   const liveTemp =
     currentTemp !== null && Number.isFinite(currentTemp) ? currentTemp : null;

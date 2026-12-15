@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { FanControlActivity } from "../../../common/types";
 import {
   tableToCurvePoints,
@@ -53,7 +53,7 @@ export function Status({ disabled }: { disabled: boolean }) {
     ? Math.max(readings.avgCPUTemp, readings.avgGPUTemp)
     : null;
 
-  const expectedNormalTarget = (() => {
+  const expectedNormalTarget = useMemo(() => {
     if (!readings || !state) return null;
     if (state.doFixedSpeed) return state.fixedPercentage;
     const cpuTarget = targetSpeedAt(
@@ -67,7 +67,7 @@ export function Status({ disabled }: { disabled: boolean }) {
       false,
     );
     return Math.max(cpuTarget, gpuTarget);
-  })();
+  }, [readings, state]);
 
   const inferredThermalOverride =
     readings !== null &&
