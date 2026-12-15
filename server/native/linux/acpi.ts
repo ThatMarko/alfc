@@ -7,7 +7,7 @@ const MAX_ACPI_INPUT_BYTES = 8;
 
 let _acpiAvailable: boolean | undefined;
 
-export async function isAcpiAvailable() {
+async function isAcpiAvailable() {
   if (_acpiAvailable === undefined) {
     _acpiAvailable = await Bun.file(ACPI_CALL_PATH).exists();
     if (!_acpiAvailable) {
@@ -34,13 +34,14 @@ function validateMethodId(methodId: string): string {
   return methodId.toLowerCase();
 }
 
-function argsToHexString(
+function buildCommand(
   methods: WmiMethods,
+  target: "WMBC" | "WMBD",
   methodId: string,
   methodName: string,
   args: Args = {},
 ) {
-  validateMethodId(methodId);
+  const normalizedMethodId = validateMethodId(methodId);
   const method = Object.hasOwn(methods, methodName)
     ? methods[methodName]
     : undefined;
@@ -79,10 +80,14 @@ function argsToHexString(
     }
     return value;
   });
-  if (!values.length) return "0";
-
-  // Reversed to match WMI byte order convention
-  return "0x" + Buffer.from([...values].reverse()).toString("hex");
+  // Reversed to match WMI byte order convention.
+  const packed = values.length
+    ? "0x" + Buffer.from(values.reverse()).toString("hex")
+    : "0";
+  return {
+    command: `\\_SB.PCI0.AMW0.${target} 0 ${normalizedMethodId} ${packed}`,
+    method,
+  };
 }
 
 function readResponse(text: string) {
@@ -123,6 +128,30 @@ function parseResult(response: string, outputBytes: number): NativeResult {
     : result.toString();
 }
 
+const lastGetCallErrors = new Map<string, string>();
+
+function getCallFailureKey(methodId: string, methodName: string) {
+  return `${methodId}:${methodName}`;
+}
+
+function logGetCallFailure(
+  methodId: string,
+  methodName: string,
+  error: unknown,
+) {
+  const key = getCallFailureKey(methodId, methodName);
+  const summary = error instanceof Error ? error.message : String(error);
+  if (lastGetCallErrors.get(key) === summary) return;
+  lastGetCallErrors.set(key, summary);
+  console.error(`[ACPI] getCall failed for ${methodId}:`, error);
+}
+
+function clearGetCallFailure(methodId: string, methodName: string) {
+  const key = getCallFailureKey(methodId, methodName);
+  if (!lastGetCallErrors.delete(key)) return;
+  console.warn(`[ACPI] getCall recovered for ${methodId}`);
+}
+
 export function wmiInit() {
   return Promise.resolve();
 }
@@ -137,13 +166,20 @@ export async function getCall(
   }
 
   try {
-    const command = `\\_SB.PCI0.AMW0.WMBC 0 ${validateMethodId(methodId)} ${argsToHexString(getMethods, methodId, methodName, args)}`;
+    const { command, method } = buildCommand(
+      getMethods,
+      "WMBC",
+      methodId,
+      methodName,
+      args,
+    );
     await Bun.write(ACPI_CALL_PATH, command);
     const result = await Bun.file(ACPI_CALL_PATH).text();
-    const outputBytes = getMethods[methodName]?.outputBytes ?? 0;
-    return parseResult(readResponse(result), outputBytes);
+    const parsed = parseResult(readResponse(result), method.outputBytes);
+    clearGetCallFailure(methodId, methodName);
+    return parsed;
   } catch (error) {
-    console.error(`[ACPI] getCall failed for ${methodId}:`, error);
+    logGetCallFailure(methodId, methodName, error);
     return NaN;
   }
 }
@@ -159,7 +195,13 @@ export async function setCall(
     throw new Error(`${ACPI_CALL_PATH} is not available`);
   }
 
-  const command = `\\_SB.PCI0.AMW0.WMBD 0 ${validateMethodId(methodId)} ${argsToHexString(setMethods, methodId, methodName, args)}`;
+  const { command } = buildCommand(
+    setMethods,
+    "WMBD",
+    methodId,
+    methodName,
+    args,
+  );
   try {
     await Bun.write(ACPI_CALL_PATH, command);
     // acpi_call reports firmware errors through its read result, even when

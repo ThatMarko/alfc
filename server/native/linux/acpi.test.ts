@@ -133,6 +133,23 @@ describe("linux ACPI adapter", () => {
     errorSpy.mockRestore();
   });
 
+  it("logs a persistent getter failure once and logs recovery", async () => {
+    const acpi = await import("./acpi");
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    acpiReadText = "Error: AE_NOT_FOUND\0";
+
+    await expect(acpi.getCall("0xe1", "getCpuTemp")).resolves.toBeNaN();
+    await expect(acpi.getCall("0xe1", "getCpuTemp")).resolves.toBeNaN();
+    expect(errorSpy).toHaveBeenCalledTimes(1);
+
+    acpiReadText = "0x2a\0\n";
+    await expect(acpi.getCall("0xe1", "getCpuTemp")).resolves.toBe(42);
+    expect(warnSpy).toHaveBeenCalledWith("[ACPI] getCall recovered for 0xe1");
+    errorSpy.mockRestore();
+    warnSpy.mockRestore();
+  });
+
   it("strictly parses ACPI integer/buffer results without precision loss", async () => {
     const acpi = await import("./acpi");
     acpiReadText = "{0x01, 0x02, 0x03}";
