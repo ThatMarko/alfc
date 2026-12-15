@@ -11,6 +11,7 @@ import {
   WAIT_RAMP_DOWN_CYCLES,
   applyFixedFan,
   restoreAutoFanControl,
+  MANUAL_WRITE_WAIT,
 } from "./index";
 
 vi.mock("../native/index", () => ({
@@ -562,6 +563,38 @@ describe("fan-control", () => {
       ["0x6b", "SetFixedFanSpeed", { Data: fanPercentToSpeed(80) }],
       ["0x47", "SetGPUFanDuty", { Data: fanPercentToSpeed(80) }],
     ]);
+  });
+
+  it("bounds a never-settling manual write and keeps the queued write single-shot", async () => {
+    const warning = vi
+      .spyOn(console, "warn")
+      .mockImplementation(() => undefined);
+    let releaseWrite: (() => void) | undefined;
+    mockedSetCall.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseWrite = resolve;
+        }),
+    );
+
+    const write = applyFixedFan(80);
+    const rejection = expect(write).rejects.toThrow(
+      "Manual fan write timed out",
+    );
+    await vi.advanceTimersByTimeAsync(MANUAL_WRITE_WAIT);
+    await rejection;
+    expect(warning).toHaveBeenCalledWith(
+      expect.stringContaining("output unconfirmed"),
+    );
+    expect(mockedSetCall).toHaveBeenCalledTimes(1);
+
+    releaseWrite?.();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mockedSetCall.mock.calls.map((call) => call[0])).toEqual([
+      "0x6b",
+      "0x47",
+    ]);
+    warning.mockRestore();
   });
 
   it("a manual write supersedes a cycle write in flight", async () => {

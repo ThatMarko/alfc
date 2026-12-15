@@ -290,7 +290,7 @@ hot until the first healthy collection confirms non-critical temperatures.
 successfully at the native interface. It is not tachometer feedback, actual RPM,
 or proof that either fan is rotating at the requested duty. Raw `getRpm1` and
 `getRpm2` diagnostics are separate from this telemetry. The value is `null` after
-a failed/partial write; this is an unconfirmed command, not zero RPM.
+a failed, partial, or timed-out write; this is an unconfirmed command, not zero RPM.
 A sensor failure in automatic mode commands the highest percentage anywhere in
 either configured curve. Fixed mode retains its selected target and retries
 unconfirmed writes even while sensors fail — except a fixed target of 0%,

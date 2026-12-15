@@ -25,6 +25,7 @@ const EMERGENCY_FAN_PERCENT = 100;
 // A fail-hot target must actually move air. Legacy configs can hold tables
 // whose fastest entry is far below this; the emergency path floors it.
 const MIN_EMERGENCY_FAN_PERCENT = 80;
+export const MANUAL_WRITE_WAIT = 5_000;
 const RECOVERY_WRITE_WAIT = 1_000;
 
 let autoFanInterval: ReturnType<typeof setInterval> | null = null;
@@ -128,6 +129,43 @@ async function applyFixedFanSpeed(speed: number) {
   }
 }
 
+function waitForManualWrite(
+  write: Promise<boolean>,
+  percent: number,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    let finished = false;
+    const timer = setTimeout(() => {
+      finished = true;
+      appliedFanPercentage = null;
+      console.warn(
+        `[FanControl] Manual fan write to ${percent}% timed out; output unconfirmed.`,
+      );
+      reject(new Error("Manual fan write timed out; output unconfirmed"));
+    }, MANUAL_WRITE_WAIT);
+    write.then(
+      () => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timer);
+        resolve();
+      },
+      (error: unknown) => {
+        if (finished) {
+          console.warn(
+            "[FanControl] Timed-out manual fan write failed:",
+            error,
+          );
+          return;
+        }
+        finished = true;
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
 export async function applyFixedFan(percent: number) {
   if (!Number.isFinite(percent) || percent < 0 || percent > 100) {
     throw new Error("Fan percentage must be from 0 to 100");
@@ -135,7 +173,7 @@ export async function applyFixedFan(percent: number) {
   manualWriteVersion++;
   pendingManualWrites++;
   try {
-    await writeFanPercentage(percent);
+    await waitForManualWrite(writeFanPercentage(percent), percent);
   } finally {
     pendingManualWrites--;
   }
