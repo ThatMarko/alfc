@@ -146,6 +146,7 @@ describe("state config loading", () => {
     const { state, persistState } = await importState();
     state.isFanControlAvailable = true;
     state.restartRequired = true;
+    Object.assign(state, { unknownRuntime: "not persisted" });
     state.fixedPercentage = 60;
     const first = persistState();
     state.fixedPercentage = 80;
@@ -159,6 +160,16 @@ describe("state config loading", () => {
     expect(firstSaved).not.toHaveProperty("isFanControlAvailable");
     expect(firstSaved).not.toHaveProperty("restartRequired");
     expect(firstSaved).not.toHaveProperty("protocolVersion");
+    expect(firstSaved).not.toHaveProperty("unknownRuntime");
+    expect(Object.keys(firstSaved).sort()).toEqual([
+      "cpuFanTable",
+      "doFixedSpeed",
+      "fixedPercentage",
+      "gpuBoost",
+      "gpuFanTable",
+      "pl1",
+      "pl2",
+    ]);
     expect(renameMock).toHaveBeenCalledTimes(2);
   });
 

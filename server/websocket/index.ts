@@ -2,13 +2,12 @@ import type { Server, ServerWebSocket, WebSocketHandler } from "bun";
 import {
   type Args,
   type FanControlActivity,
-  type FanTable,
   MessageToClientKind,
   type MessageToServer,
   MessageToServerKind,
-  type State,
 } from "../../common/types";
-import { validateFanTable, validatePowerLimits } from "../../common/validation";
+import { isFanTable } from "../../common/protocol";
+import { parsePowerLimits } from "../../common/validation";
 import {
   argumentMaximum,
   getMethods,
@@ -145,6 +144,12 @@ const requiredDataKinds = new Set<MessageToServerKind>([
   MessageToServerKind.Set,
 ]);
 
+const fanControlKinds = new Set<MessageToServerKind>([
+  MessageToServerKind.FixedPercentage,
+  MessageToServerKind.DoFixedSpeed,
+  MessageToServerKind.FanTable,
+]);
+
 function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
@@ -164,10 +169,6 @@ function isIntegerInRange(
     value >= minimum &&
     value <= maximum
   );
-}
-
-function isValidFanTable(value: unknown): value is FanTable {
-  return validateFanTable(value) === null;
 }
 
 function isArgsRecord(value: unknown): value is Args {
@@ -234,18 +235,11 @@ export function setServers(listeners: readonly Publisher[]) {
   servers = [...new Set(listeners)];
 }
 
-function buildStateSnapshot(): State {
-  return {
-    ...state,
-    protocolVersion: "1.1",
-  };
-}
-
 export function publishState() {
   if (servers.length === 0) return;
   const message = JSON.stringify({
     kind: MessageToClientKind.State,
-    data: buildStateSnapshot(),
+    data: state,
   });
   publish("state", message);
 }
@@ -264,7 +258,7 @@ function sendState(ws: ServerWebSocket<unknown>) {
     ws,
     JSON.stringify({
       kind: MessageToClientKind.State,
-      data: buildStateSnapshot(),
+      data: state,
     }),
   );
 }
@@ -417,18 +411,22 @@ async function handleMessage(
   }
 
   try {
+    if (
+      fanControlKinds.has(payload.kind) &&
+      state.isFanControlAvailable === false
+    ) {
+      return rejectUnsupportedFeature(
+        ws,
+        payload,
+        "Fan control is not available on this system",
+      );
+    }
+
     switch (payload.kind) {
       case MessageToServerKind.RegisterActivitySocket:
         ws.subscribe("activity");
         return;
       case MessageToServerKind.FixedPercentage: {
-        if (state.isFanControlAvailable === false) {
-          return rejectUnsupportedFeature(
-            ws,
-            payload,
-            "Fan control is not available on this system",
-          );
-        }
         if (!isIntegerInRange(payload.data, 0, 100)) {
           return rejectInvalidRange(
             ws,
@@ -444,13 +442,6 @@ async function handleMessage(
         return persistAndPublishState(ws, payload);
       }
       case MessageToServerKind.DoFixedSpeed: {
-        if (state.isFanControlAvailable === false) {
-          return rejectUnsupportedFeature(
-            ws,
-            payload,
-            "Fan control is not available on this system",
-          );
-        }
         if (!isBoolean(payload.data)) {
           return rejectInvalidPayload(
             ws,
@@ -468,21 +459,14 @@ async function handleMessage(
         return persistAndPublishState(ws, payload);
       }
       case MessageToServerKind.FanTable: {
-        if (state.isFanControlAvailable === false) {
-          return rejectUnsupportedFeature(
-            ws,
-            payload,
-            "Fan control is not available on this system",
-          );
-        }
         const fanTableData =
           payload.data && typeof payload.data === "object"
             ? (payload.data as { cpu?: unknown; gpu?: unknown })
             : null;
         if (
           !fanTableData ||
-          !isValidFanTable(fanTableData.cpu) ||
-          !isValidFanTable(fanTableData.gpu)
+          !isFanTable(fanTableData.cpu) ||
+          !isFanTable(fanTableData.gpu)
         ) {
           return rejectInvalidPayload(
             ws,
@@ -514,28 +498,14 @@ async function handleMessage(
             "tune requires pl1/pl2 values",
           );
         }
-        const powerLimitsError = validatePowerLimits(
-          tuneData.pl1,
-          tuneData.pl2,
-        );
-        if (powerLimitsError !== null) {
-          return rejectInvalidRange(ws, payload, powerLimitsError);
-        }
-        // validatePowerLimits already proved both are numbers; this is
-        // only so TypeScript narrows them for the hardware call below.
-        const pl1 = tuneData.pl1;
-        const pl2 = tuneData.pl2;
-        if (typeof pl1 !== "number" || typeof pl2 !== "number") {
-          return rejectInvalidRange(
-            ws,
-            payload,
-            "tune requires integer pl1/pl2 values",
-          );
+        const powerLimits = parsePowerLimits(tuneData.pl1, tuneData.pl2);
+        if (typeof powerLimits === "string") {
+          return rejectInvalidRange(ws, payload, powerLimits);
         }
 
-        await tune(pl1, pl2);
-        state.pl1 = pl1;
-        state.pl2 = pl2;
+        await tune(powerLimits.pl1, powerLimits.pl2);
+        state.pl1 = powerLimits.pl1;
+        state.pl2 = powerLimits.pl2;
         return persistAndPublishState(ws, payload);
       }
       case MessageToServerKind.Get: {
@@ -583,9 +553,11 @@ async function handleMessage(
         }
         return sendSuccess(ws, payload);
       }
+      default: {
+        const unhandled: never = payload.kind;
+        throw new Error(`Unhandled message kind: ${String(unhandled)}`);
+      }
     }
-
-    sendError(ws, payload, `MISSING_DATA: ${payload.kind}`);
   } catch (error) {
     const restartError = restartRequiredCause(error);
     if (restartError) {

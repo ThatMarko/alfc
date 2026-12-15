@@ -163,6 +163,7 @@ describe("real configuration persistence", () => {
       for (const name of [
         "server/state/index.ts",
         "server/utils/consts.ts",
+        "common/protocol.ts",
         "common/validation.ts",
       ])
         await copyFile(path.join(repository, name), path.join(directory, name));

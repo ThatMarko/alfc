@@ -1,6 +1,7 @@
 import {
   MAX_FAN_TABLE_ENTRIES,
   validateFanTable,
+  parsePowerLimits,
   validatePowerLimits,
 } from "./validation";
 
@@ -105,6 +106,11 @@ describe("validateFanTable", () => {
 });
 
 describe("validatePowerLimits", () => {
+  it("returns narrowed values from parsePowerLimits", () => {
+    expect(parsePowerLimits(37, 106)).toEqual({ pl1: 37, pl2: 106 });
+    expect(parsePowerLimits(50, 40)).toMatch(/pl2 must be an integer/);
+  });
+
   it("accepts the shipped limits and ordinary retunes", () => {
     expect(validatePowerLimits(37, 106)).toBeNull();
     expect(validatePowerLimits(15, 15)).toBeNull();

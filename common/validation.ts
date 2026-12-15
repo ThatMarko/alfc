@@ -93,7 +93,12 @@ export const MIN_POWER_LIMIT_WATTS = 15;
 export const MAX_PL1_WATTS = 115;
 export const MAX_PL2_WATTS = 150;
 
-export function validatePowerLimits(pl1: unknown, pl2: unknown): string | null {
+export type PowerLimits = { pl1: number; pl2: number };
+
+export function parsePowerLimits(
+  pl1: unknown,
+  pl2: unknown,
+): PowerLimits | string {
   if (
     typeof pl1 !== "number" ||
     !Number.isInteger(pl1) ||
@@ -112,7 +117,12 @@ export function validatePowerLimits(pl1: unknown, pl2: unknown): string | null {
     return `pl2 must be an integer between pl1 and ${MAX_PL2_WATTS}`;
   }
 
-  return null;
+  return { pl1, pl2 };
+}
+
+export function validatePowerLimits(pl1: unknown, pl2: unknown): string | null {
+  const parsed = parsePowerLimits(pl1, pl2);
+  return typeof parsed === "string" ? parsed : null;
 }
 
 export function validateFixedPercentage(value: unknown): string | null {
