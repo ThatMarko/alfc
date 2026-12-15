@@ -379,6 +379,19 @@ function highestFanTarget() {
   return max;
 }
 
+function publishSensorFailure(
+  lastAverages: { avgCPUTemp: number; avgGPUTemp: number },
+  target: number,
+) {
+  publishActivity({
+    appliedSpeed: appliedFanPercentage,
+    avgCPUTemp: lastAverages.avgCPUTemp,
+    avgGPUTemp: lastAverages.avgGPUTemp,
+    target,
+    sensorFailure: true,
+  });
+}
+
 async function collectAverageTemps(runId: number): Promise<TempCollection> {
   const isFixedMode = state.doFixedSpeed;
   const samplesPerCycle = isFixedMode
@@ -579,7 +592,7 @@ export async function fanControl() {
       ? state.fixedPercentage
       : Math.max(highestFanTarget(), MIN_EMERGENCY_FAN_PERCENT);
     try {
-      // Collect average temperature throughout CYCLE_DURATION.
+      // Collect average temperature from the sampling window.
       // In fixed mode we intentionally use a single sample per cycle to keep
       // telemetry available without paying the full auto-control polling cost.
       const collection = await collectAverageTemps(runId);
@@ -625,13 +638,7 @@ export async function fanControl() {
           currRampDownCycle = 1;
           currRampUpCycle = 1;
           if (lastAverages) {
-            publishActivity({
-              appliedSpeed: appliedFanPercentage,
-              avgCPUTemp: lastAverages.avgCPUTemp,
-              avgGPUTemp: lastAverages.avgGPUTemp,
-              target: EMERGENCY_FAN_PERCENT,
-              sensorFailure: true,
-            });
+            publishSensorFailure(lastAverages, EMERGENCY_FAN_PERCENT);
           }
           return;
         }
@@ -661,13 +668,7 @@ export async function fanControl() {
           // The user-pinned target stands; telemetry retains the last known
           // measurements instead of inventing new temperatures.
           if (lastAverages) {
-            publishActivity({
-              appliedSpeed: appliedFanPercentage,
-              avgCPUTemp: lastAverages.avgCPUTemp,
-              avgGPUTemp: lastAverages.avgGPUTemp,
-              target: fixedTarget,
-              sensorFailure: true,
-            });
+            publishSensorFailure(lastAverages, fixedTarget);
           }
           return;
         }
@@ -693,13 +694,7 @@ export async function fanControl() {
         // sensorFailure flag lets 1.1 clients render an explicit sensor
         // error state instead of trusting the last-known numbers.
         if (lastAverages) {
-          publishActivity({
-            appliedSpeed: appliedFanPercentage,
-            avgCPUTemp: lastAverages.avgCPUTemp,
-            avgGPUTemp: lastAverages.avgGPUTemp,
-            target,
-            sensorFailure: true,
-          });
+          publishSensorFailure(lastAverages, target);
         }
         return;
       }

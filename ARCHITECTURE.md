@@ -295,9 +295,9 @@ flowchart TD
 
 ## Fan control in brief
 
-- Automatic mode reads temperatures several times per two-second cycle,
-  looks up the CPU and GPU curves, and applies the **higher** target to both
-  fans with one paired write.
+- Automatic mode samples temperatures three times near the start of each
+  two-second cycle, averages them, looks up the CPU and GPU curves, and applies
+  the **higher** target to both fans with one paired write.
 - Curves are threshold steps, not interpolation: each point's speed applies
   from its temperature up to the next point. Temperatures below the first
   point use the first point's speed.

@@ -100,6 +100,10 @@ describe("fan-control", () => {
     mockTemperatures(30, 30);
   });
 
+  it("maps percentages to the EC duty scale", () => {
+    expect([0, 1, 50, 100].map(fanPercentToSpeed)).toEqual([0, 3, 115, 229]);
+  });
+
   afterEach(async () => {
     // Stop the loop first so no new cycles start, then advance past the
     // sensor-read timeout so a cycle left in flight releases the shared
