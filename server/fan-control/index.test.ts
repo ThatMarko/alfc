@@ -53,29 +53,20 @@ function mockTemperatures(cpu: number, gpu: number) {
 }
 
 async function waitUntilFanPercent(fanPercent: number) {
+  const expectedData = fanPercentToSpeed(fanPercent);
   let advancedTime = 0;
   const timeout = 5 * 60_000;
 
   while (advancedTime <= timeout) {
-    try {
-      expect(mockedSetCall).toHaveBeenLastCalledWith(
-        expect.any(String),
-        expect.any(String),
-        {
-          Data: fanPercentToSpeed(fanPercent),
-        },
-      );
+    if (mockedSetCall.mock.calls.at(-1)?.[2]?.Data === expectedData) {
       return advancedTime / CYCLE_DURATION;
-    } catch (_) {
-      void 0;
     }
-
     await vi.advanceTimersByTimeAsync(10);
     advancedTime += 10;
   }
 
   throw new Error(
-    `Fan did not reach ${fanPercent}% within ${timeout / 1000} seconds`,
+    `Fan did not reach ${fanPercent}% (duty ${expectedData}) within ${timeout / 1000} seconds; last duty was ${String(mockedSetCall.mock.calls.at(-1)?.[2]?.Data)}`,
   );
 }
 
