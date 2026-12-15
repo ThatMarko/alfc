@@ -9,6 +9,8 @@ export const isCompiledBinary =
 export const isDev = !isCompiledBinary && Bun.env.NODE_ENV !== "production";
 import path from "node:path";
 
+export const BACKEND_PORT = 5522;
+
 // NODE_ENV controls development behavior, not whether source paths exist.
 export const frontendDir = isCompiledBinary
   ? path.join(path.dirname(process.execPath), "frontend")

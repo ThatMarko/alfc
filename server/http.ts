@@ -1,7 +1,38 @@
 import path from "node:path";
 import { realpath } from "node:fs/promises";
+import { BACKEND_PORT } from "./utils/consts";
 
 const LOCALHOST_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]"]);
+const PRODUCTION_PORTS = new Set([String(BACKEND_PORT)]);
+const DEV_PORTS = new Set([String(BACKEND_PORT), "3000"]);
+const SECURITY_HEADERS = Object.freeze({
+  "X-Frame-Options": "DENY",
+  "Content-Security-Policy": "frame-ancestors 'none'",
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "no-referrer",
+});
+const resolvedFrontendRoots = new Map<string, string>();
+
+function resolveFrontendRoot(frontendDir: string) {
+  const key = path.resolve(frontendDir);
+  const cached = resolvedFrontendRoots.get(key);
+  if (cached !== undefined) return Promise.resolve(cached);
+  return realpath(key).then((resolved) => {
+    resolvedFrontendRoots.set(key, resolved);
+    return resolved;
+  });
+}
+
+function isLoopbackAuthority(parsed: URL): boolean {
+  return (
+    parsed.username === "" &&
+    parsed.password === "" &&
+    parsed.pathname === "/" &&
+    parsed.search === "" &&
+    parsed.hash === "" &&
+    LOCALHOST_HOSTNAMES.has(parsed.hostname)
+  );
+}
 
 // Keep source, packaged execution, and the hardware-free integration entrypoint
 // on the same HTTP and upgrade boundary. Only index.ts owns privilege checks
@@ -97,14 +128,7 @@ export function isAllowedHost(host: string | null): boolean {
   // listener's own port, which tests may override. Userinfo and path/query/hash
   // suffixes in Host are never legitimate, so reject them like the Origin
   // check does.
-  return (
-    parsed.username === "" &&
-    parsed.password === "" &&
-    parsed.pathname === "/" &&
-    parsed.search === "" &&
-    parsed.hash === "" &&
-    LOCALHOST_HOSTNAMES.has(parsed.hostname)
-  );
+  return isLoopbackAuthority(parsed);
 }
 
 export function isAllowedWebSocketOrigin(
@@ -125,16 +149,11 @@ export function isAllowedWebSocketOrigin(
   // localhost port is another local service, not this dashboard, so it
   // must not drive hardware. An empty port is the scheme default (80/443),
   // which is never the dashboard either.
-  const allowedPorts = isDev ? new Set(["5522", "3000"]) : new Set(["5522"]);
+  const allowedPorts = isDev ? DEV_PORTS : PRODUCTION_PORTS;
   return (
     (parsed.protocol === "http:" || parsed.protocol === "https:") &&
-    parsed.username === "" &&
-    parsed.password === "" &&
-    parsed.pathname === "/" &&
-    parsed.search === "" &&
-    parsed.hash === "" &&
     allowedPorts.has(parsed.port) &&
-    LOCALHOST_HOSTNAMES.has(parsed.hostname)
+    isLoopbackAuthority(parsed)
   );
 }
 
@@ -181,7 +200,7 @@ export async function serveFrontendAsset(
   let filePath: string;
   try {
     [root, filePath] = await Promise.all([
-      realpath(frontendDir),
+      resolveFrontendRoot(frontendDir),
       realpath(resolved.filePath),
     ]);
   } catch (error) {
@@ -226,19 +245,11 @@ export async function serveFrontendAsset(
   // based on the requested asset name while opening the checked real path.
   const file = Bun.file(filePath, { type: Bun.file(resolved.filePath).type });
   if (await file.exists()) {
-    const headers: Record<string, string> = {
-      "X-Frame-Options": "DENY",
-      "Content-Security-Policy": "frame-ancestors 'none'",
-      "X-Content-Type-Options": "nosniff",
-      "Referrer-Policy": "no-referrer",
-    };
+    const headers: Record<string, string> = { ...SECURITY_HEADERS };
     if (file.type) {
       headers["Content-Type"] = file.type;
     }
-    if (
-      resolved.filePath.toLowerCase().endsWith(".html") ||
-      file.type.toLowerCase().startsWith("text/html")
-    ) {
+    if (file.type.toLowerCase().startsWith("text/html")) {
       headers["Cache-Control"] = "no-cache";
     }
     return new Response(file, { headers });

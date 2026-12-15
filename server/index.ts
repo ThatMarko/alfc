@@ -4,7 +4,7 @@ import {
   initNativeServices,
 } from "./native/index";
 import { state } from "./state/index";
-import { frontendDir, isDev } from "./utils/consts";
+import { BACKEND_PORT, frontendDir, isDev } from "./utils/consts";
 import {
   websocketHandlers,
   setServers,
@@ -20,7 +20,6 @@ import { createHttpHandler } from "./http";
 import { isElevated } from "./permissions";
 import { listenOnLoopback } from "./listeners";
 
-const PORT = 5522;
 const DRAIN_TIMEOUT_MS = 5_000;
 const RESTORE_FAN_TIMEOUT_MS = 5_000;
 const CLEANUP_TIMEOUT_MS = 2_000;
@@ -197,7 +196,7 @@ async function runServer() {
   console.log("[Server] Starting server...");
 
   const options = {
-    port: PORT,
+    port: BACKEND_PORT,
     development: isDev,
     maxRequestBodySize: 64 * 1024,
 
@@ -237,7 +236,7 @@ async function runServer() {
   setServers(servers);
 
   console.log(
-    `[Server] Start finished - UI available @ http://localhost:${PORT}`,
+    `[Server] Start finished - UI available @ http://localhost:${BACKEND_PORT}`,
   );
 }
 
