@@ -1135,6 +1135,56 @@ describe("fan-control", () => {
     );
   });
 
+  it("publishes unconfirmed telemetry after a manual write times out", async () => {
+    const warning = vi
+      .spyOn(console, "warn")
+      .mockImplementation(() => undefined);
+    await fanControl();
+    await waitUntilFanPercent(15);
+    mockedSetCall.mockClear();
+    mockedPublishActivity.mockClear();
+
+    let releaseWrite: (() => void) | undefined;
+    mockedSetCall.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseWrite = resolve;
+        }),
+    );
+    const write = applyFixedFan(80);
+    const rejection = expect(write).rejects.toThrow(
+      "Manual fan write timed out",
+    );
+    await vi.advanceTimersByTimeAsync(MANUAL_WRITE_WAIT);
+    await rejection;
+
+    let releaseRead: (() => void) | undefined;
+    mockedGetCall.mockImplementationOnce(
+      () =>
+        new Promise<number>((resolve) => {
+          releaseRead = () => resolve(30);
+        }),
+    );
+    await vi.advanceTimersByTimeAsync(CYCLE_DURATION);
+    await vi.advanceTimersByTimeAsync(
+      SENSOR_READ_TIMEOUT + 1_000 + CYCLE_DURATION,
+    );
+
+    expect(mockedPublishActivity).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        appliedSpeed: null,
+        sensorFailure: true,
+        target: lastSpeed(state.gpuFanTable),
+      }),
+    );
+    expect(mockedSetCall).toHaveBeenCalledTimes(1);
+
+    releaseRead?.();
+    releaseWrite?.();
+    await vi.advanceTimersByTimeAsync(0);
+    warning.mockRestore();
+  });
+
   it("keeps fixed 0% floored during sensor failure even after the recovery write and manual 0% commands", async () => {
     const warning = vi
       .spyOn(console, "warn")
