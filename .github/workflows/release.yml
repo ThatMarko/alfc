@@ -306,8 +306,11 @@ jobs:
           if-no-files-found: error
           path: alfc-*-windows-x64.zip
 
+  client-checks:
+    uses: ./.github/workflows/ci.yml
+
   publish:
-    needs: [build-linux, build-windows]
+    needs: [build-linux, build-windows, client-checks]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

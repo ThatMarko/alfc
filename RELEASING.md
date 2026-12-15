@@ -66,7 +66,8 @@ Windows, `bash -n aur/PKGBUILD`, dynamic dependency inspection
 (`readelf -d server/dist/alfc | grep NEEDED`), staged Linux documentation link
 checks (`python3 tools/check_docs.py "${RELEASE_DIR}"`), and builds
 `WmiDll.dll` on Windows before assembling these assets into a **draft** GitHub
-Release. Tags with a SemVer
+Release. Release publication also calls the full CI workflow as a prerequisite,
+so the Qt-only and matching Plasma-component tiers must pass for the tag. Tags with a SemVer
 prerelease suffix (any `-` in the tag) create a draft already marked as a
 prerelease, so publishing it does not make it the repository's latest release:
 
