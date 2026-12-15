@@ -8,6 +8,11 @@ const KNOWN_CONSTRAINTS = new Set(["long_term", "short_term"]);
 let limits: { pl1: string; pl2: string; enabled: string } | undefined;
 let poisonedError: Error | undefined;
 
+class RaplEnabledStateError extends Error {}
+
+const isActionableFailure = (candidate: unknown) =>
+  candidate instanceof RaplEnabledStateError;
+
 export async function tuneInit() {
   if (poisonedError) throw poisonedError;
   if (limits) return;
@@ -68,12 +73,9 @@ export async function tuneInit() {
       // enabled state) over a generic filesystem error from a later
       // directory, without letting a second error overwrite an earlier
       // actionable one.
-      const isActionable = (candidate: unknown) =>
-        candidate instanceof Error &&
-        /disabled|Invalid .* enabled state/.test(candidate.message);
       if (
         lastUsableError === undefined ||
-        (!isActionable(lastUsableError) && isActionable(error))
+        (!isActionableFailure(lastUsableError) && isActionableFailure(error))
       ) {
         lastUsableError = error;
       }
@@ -90,10 +92,14 @@ async function requireEnabled(path: string) {
   // Writing power_limit_uw does not enable PL1 enforcement in the driver.
   const value = (await Bun.file(path).text()).trim();
   if (value === "0") {
-    throw new Error("Intel RAPL package power limiting is disabled");
+    throw new RaplEnabledStateError(
+      "Intel RAPL package power limiting is disabled",
+    );
   }
   if (value !== "1") {
-    throw new Error(`Invalid Intel RAPL enabled state at ${path}`);
+    throw new RaplEnabledStateError(
+      `Invalid Intel RAPL enabled state at ${path}`,
+    );
   }
 }
 
