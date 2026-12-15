@@ -1,10 +1,15 @@
 import { mofGet } from "./mofGet";
 import { mofSet } from "./mofSet";
 
+const INPUT_TYPE_BYTES = { uint8: 1 } as const;
+const OUTPUT_TYPE_BYTES = { uint8: 1, uint16: 2 } as const;
+
+export type MethodArgumentType = "uint8" | "uint16";
+
 export type MethodArgument = {
   description: string;
   name: string;
-  type: string;
+  type: MethodArgumentType;
 };
 
 export type WmiMethods = {
@@ -14,8 +19,21 @@ export type WmiMethods = {
     description: string;
     inArgs: MethodArgument[];
     outArgs: MethodArgument[];
+    outputBytes: number;
   };
 };
+
+export function argumentMaximum(type: MethodArgumentType): number {
+  return type === "uint16" ? 0xffff : 0xff;
+}
+
+function isInputType(type: string): type is keyof typeof INPUT_TYPE_BYTES {
+  return Object.hasOwn(INPUT_TYPE_BYTES, type);
+}
+
+function isOutputType(type: string): type is keyof typeof OUTPUT_TYPE_BYTES {
+  return Object.hasOwn(OUTPUT_TYPE_BYTES, type);
+}
 
 function parseMof(mof: string) {
   const methods: WmiMethods = {};
@@ -39,14 +57,28 @@ function parseMof(mof: string) {
         if (argsMatch && argsMatch.groups) {
           const { kind, description: argDesc, type, name } = argsMatch.groups;
           if (!kind || !argDesc || !type || !name) continue;
-          const inOrOut = kind === "in" ? inArgs : outArgs;
-          inOrOut.push({
-            description: argDesc,
-            type,
-            name,
-          });
+          if (kind === "in") {
+            if (!isInputType(type)) {
+              throw new TypeError(
+                `Unsupported in argument type '${type}' for ${methodName}.${name}`,
+              );
+            }
+            inArgs.push({ description: argDesc, type, name });
+          } else {
+            if (!isOutputType(type)) {
+              throw new TypeError(
+                `Unsupported out argument type '${type}' for ${methodName}.${name}`,
+              );
+            }
+            outArgs.push({ description: argDesc, type, name });
+          }
         }
       }
+
+      const outputBytes = outArgs.reduce(
+        (count, argument) => count + OUTPUT_TYPE_BYTES[argument.type],
+        0,
+      );
 
       methods[methodName] = {
         methodId,
@@ -54,6 +86,7 @@ function parseMof(mof: string) {
         description,
         inArgs,
         outArgs,
+        outputBytes,
       };
     }
   }

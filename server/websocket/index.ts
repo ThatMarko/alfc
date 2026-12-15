@@ -10,6 +10,7 @@ import {
 } from "../../common/types";
 import { validateFanTable, validatePowerLimits } from "../../common/validation";
 import {
+  argumentMaximum,
   getMethods,
   managedFanMethods,
   setMethods,
@@ -206,7 +207,7 @@ function validateNativeCall(
   }
   const orderedArgs: Args = {};
   for (const argument of method.inArgs) {
-    const maximum = argument.type === "uint16" ? 65535 : 255;
+    const maximum = argumentMaximum(argument.type);
     if (
       !Object.hasOwn(args, argument.name) ||
       !isIntegerInRange(args[argument.name], 0, maximum)

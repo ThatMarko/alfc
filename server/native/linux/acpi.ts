@@ -140,12 +140,7 @@ export async function getCall(
     const command = `\\_SB.PCI0.AMW0.WMBC 0 ${validateMethodId(methodId)} ${argsToHexString(getMethods, methodId, methodName, args)}`;
     await Bun.write(ACPI_CALL_PATH, command);
     const result = await Bun.file(ACPI_CALL_PATH).text();
-    const outputBytes =
-      getMethods[methodName]?.outArgs.reduce((count, argument) => {
-        if (argument.type === "uint8") return count + 1;
-        if (argument.type === "uint16") return count + 2;
-        throw new TypeError(`Unsupported ACPI output type '${argument.type}'`);
-      }, 0) ?? 0;
+    const outputBytes = getMethods[methodName]?.outputBytes ?? 0;
     return parseResult(readResponse(result), outputBytes);
   } catch (error) {
     console.error(`[ACPI] getCall failed for ${methodId}:`, error);

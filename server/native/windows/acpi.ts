@@ -360,11 +360,7 @@ export function getCall(
     }
 
     const resultCount = countBuffer[0] ?? 0;
-    const expectedBytes = method.outArgs.reduce((count, argument) => {
-      if (argument.type === "uint8") return count + 1;
-      if (argument.type === "uint16") return count + 2;
-      throw new TypeError(`Unsupported WMI output type '${argument.type}'`);
-    }, 0);
+    const expectedBytes = method.outputBytes;
     if (
       !Number.isInteger(resultCount) ||
       resultCount < 1 ||

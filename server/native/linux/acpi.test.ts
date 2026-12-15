@@ -102,6 +102,7 @@ describe("linux ACPI adapter", () => {
           description: "Controlled byte",
         })),
         outArgs: [],
+        outputBytes: 0,
       };
       try {
         const acpi = await import("./acpi");

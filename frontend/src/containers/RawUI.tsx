@@ -1,9 +1,11 @@
 import React, { useMemo, useRef, useState } from "react";
 import { MessageToServerKind } from "../../../common/types";
 import {
+  argumentMaximum,
   getMethods,
   managedFanMethods,
   setMethods,
+  type MethodArgumentType,
 } from "../../../common/methods";
 import { parseIntegerInRange, validationToast } from "../utils/misc";
 import { useBackendCommand, useBackendState } from "../utils/useWebSocket";
@@ -13,9 +15,6 @@ const Kind = {
   Set: MessageToServerKind.Set,
 } as const;
 type Kind = (typeof Kind)[keyof typeof Kind];
-
-const argumentMaximum = (type: string) =>
-  type === "uint16" ? 65535 : type === "uint32" ? 4294967295 : 255;
 
 export function RawUI() {
   const runRef = useRef<HTMLButtonElement>(null);
@@ -61,7 +60,7 @@ export function RawUI() {
   }
 
   const isBusy = !isConnected || isRunning;
-  const maximumForArgument = (type: string) =>
+  const maximumForArgument = (type: MethodArgumentType) =>
     kind === Kind.Set && methodName === "SetAIBoostStatus"
       ? 1
       : argumentMaximum(type);
