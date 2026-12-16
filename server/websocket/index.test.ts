@@ -1187,7 +1187,7 @@ describe("websocket contract", () => {
       kind: MessageToClientKind.Error,
       methodId: "fixed-out-of-range",
       methodName: "SetFixedPercentage",
-      data: "INVALID_RANGE: fixedpercentage must be an integer from 0 to 100",
+      data: "INVALID_RANGE: fixedpercentage must be between 0 and 100 (got 140)",
     });
   });
 
@@ -1219,7 +1219,41 @@ describe("websocket contract", () => {
       kind: MessageToClientKind.Error,
       methodId: "fan-table-invalid",
       methodName: "SetFanTable",
-      data: "INVALID_PAYLOAD: fantable requires ascending CPU and GPU tables with temperatures from 0 to 90, non-decreasing speeds from 0 to 100, and a last entry reaching at least 85% by 90°C",
+      data: "INVALID_PAYLOAD: fantable CPU table: temperatures must be strictly ascending",
+    });
+  });
+
+  it("reports the specific fan-table validation reason for too many rows", async () => {
+    const ws = createSocket();
+    const cpu = Array.from(
+      { length: 17 },
+      (_, index) => [index, 90] as [number, number],
+    );
+
+    dispatchMessage(ws, {
+      kind: MessageToServerKind.FanTable,
+      methodId: "fan-table-too-many",
+      methodName: "SetFanTable",
+      data: {
+        cpu,
+        gpu: [
+          [40, 15],
+          [83, 50],
+          [88, 100],
+        ],
+      },
+    });
+
+    await vi.waitFor(() => {
+      expect(ws.send).toHaveBeenCalledTimes(1);
+    });
+
+    expect(state.cpuFanTable).toEqual(DEFAULT_STATE.cpuFanTable);
+    expect(getLastSentJson(ws)).toEqual({
+      kind: MessageToClientKind.Error,
+      methodId: "fan-table-too-many",
+      methodName: "SetFanTable",
+      data: "INVALID_PAYLOAD: fantable CPU table: must contain at most 16 entries (got 17)",
     });
   });
 

@@ -45,6 +45,13 @@ export function validationToast(content: ToastContent, toastId?: string) {
   });
 }
 
+const DECIMAL_PATTERN = /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/;
+
+function parseDecimal(value: string): number {
+  const trimmed = value.trim();
+  return DECIMAL_PATTERN.test(trimmed) ? Number(trimmed) : Number.NaN;
+}
+
 export function parseIntegerInRange(
   value: string,
   minimum: number,
@@ -58,7 +65,7 @@ export function parseIntegerInRange(
   // Accept the decimal forms a number input can produce ("1e2", "+50",
   // "50.0") when they evaluate to an integer, but reject hex, binary and
   // octal ("0x10", "0b101", "0o17") that Number() would silently convert.
-  if (!/^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/.test(trimmed)) {
+  if (!DECIMAL_PATTERN.test(trimmed)) {
     return null;
   }
 
@@ -121,7 +128,7 @@ export function getFanTableValidation(
     if (trimmedTemperature === "") {
       record({ row, field: "temperature", reason: "temperature is missing" });
     } else {
-      temperature = Number(trimmedTemperature);
+      temperature = parseDecimal(trimmedTemperature);
       if (!Number.isFinite(temperature)) {
         record({
           row,
@@ -147,7 +154,7 @@ export function getFanTableValidation(
     }
 
     let speedValid = false;
-    const speed = trimmedSpeed === "" ? Number.NaN : Number(trimmedSpeed);
+    const speed = trimmedSpeed === "" ? Number.NaN : parseDecimal(trimmedSpeed);
     if (!Number.isFinite(speed) || speed < 0 || speed > 100) {
       record({
         row,

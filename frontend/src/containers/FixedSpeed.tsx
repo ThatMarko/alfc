@@ -134,7 +134,9 @@ export function FixedSpeed({ disabled }: { disabled: boolean }) {
         </div>
         {isZeroSelected && (
           <p id="fixed-speed-zero-caution" className="field-caution">
-            0% stops both fans until the 95°C emergency override engages.
+            0% stops both fans only while healthy temperatures are confirmed;
+            startup, sensor failure, and critical temperatures use a fail-hot or
+            emergency speed.
           </p>
         )}
         {validationError && (

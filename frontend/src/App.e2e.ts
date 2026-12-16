@@ -1286,7 +1286,9 @@ test("invalid curve and fixed-speed drafts show inline validation and focus inva
 
   await fixedInput.fill("0");
   await expect(
-    fixedForm.getByText(/0% stops both fans until the 95°C emergency override/),
+    fixedForm.getByText(
+      /0% stops both fans only while healthy temperatures are confirmed/,
+    ),
   ).toBeVisible();
   await fixedForm.getByRole("button", { name: "75%", exact: true }).click();
   await expect(fixedInput).toHaveValue("75");

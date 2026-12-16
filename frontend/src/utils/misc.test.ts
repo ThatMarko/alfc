@@ -163,6 +163,17 @@ describe("getFanTableRowError", () => {
     });
   });
 
+  it("rejects non-decimal numeric spellings in fan-table cells", () => {
+    expect(getFanTableRowError([["0x10", "50"]])).toEqual({
+      row: 0,
+      reason: "temperature must be a finite number",
+    });
+    expect(getFanTableRowError([["40", "0x64"]])).toEqual({
+      row: 0,
+      reason: "fan speed must be a finite number from 0 to 100",
+    });
+  });
+
   it("flags temperatures that do not ascend", () => {
     expect(
       getFanTableRowError([

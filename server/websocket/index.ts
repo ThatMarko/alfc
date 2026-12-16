@@ -6,8 +6,11 @@ import {
   type MessageToServer,
   MessageToServerKind,
 } from "../../common/types";
-import { isFanTable } from "../../common/protocol";
-import { parsePowerLimits } from "../../common/validation";
+import {
+  parsePowerLimits,
+  validateFanTable,
+  validateFixedPercentage,
+} from "../../common/validation";
 import {
   argumentMaximum,
   getMethods,
@@ -468,18 +471,20 @@ async function handleMessage(
         ws.subscribe("activity");
         return;
       case MessageToServerKind.FixedPercentage: {
-        if (!isIntegerInRange(payload.data, 0, 100)) {
+        const fixedError = validateFixedPercentage(payload.data);
+        if (fixedError) {
           return rejectInvalidRange(
             ws,
             payload,
-            "fixedpercentage must be an integer from 0 to 100",
+            `fixedpercentage ${fixedError}`,
           );
         }
 
+        const fixedPercentage = payload.data as number;
         if (state.doFixedSpeed) {
-          await applyFixedFan(payload.data);
+          await applyFixedFan(fixedPercentage);
         }
-        state.fixedPercentage = payload.data;
+        state.fixedPercentage = fixedPercentage;
         return persistAndPublishState(ws, payload);
       }
       case MessageToServerKind.DoFixedSpeed: {
@@ -504,20 +509,32 @@ async function handleMessage(
           payload.data && typeof payload.data === "object"
             ? (payload.data as { cpu?: unknown; gpu?: unknown })
             : null;
-        if (
-          !fanTableData ||
-          !isFanTable(fanTableData.cpu) ||
-          !isFanTable(fanTableData.gpu)
-        ) {
+        if (!fanTableData) {
           return rejectInvalidPayload(
             ws,
             payload,
-            "fantable requires ascending CPU and GPU tables with temperatures from 0 to 90, non-decreasing speeds from 0 to 100, and a last entry reaching at least 85% by 90°C",
+            "fantable requires cpu and gpu fan tables",
+          );
+        }
+        const cpuError = validateFanTable(fanTableData.cpu);
+        if (cpuError) {
+          return rejectInvalidPayload(
+            ws,
+            payload,
+            `fantable CPU table: ${cpuError}`,
+          );
+        }
+        const gpuError = validateFanTable(fanTableData.gpu);
+        if (gpuError) {
+          return rejectInvalidPayload(
+            ws,
+            payload,
+            `fantable GPU table: ${gpuError}`,
           );
         }
 
-        state.cpuFanTable = fanTableData.cpu;
-        state.gpuFanTable = fanTableData.gpu;
+        state.cpuFanTable = fanTableData.cpu as typeof state.cpuFanTable;
+        state.gpuFanTable = fanTableData.gpu as typeof state.gpuFanTable;
         return persistAndPublishState(ws, payload);
       }
       case MessageToServerKind.Tune: {
