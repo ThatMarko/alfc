@@ -1247,6 +1247,7 @@ test("GPU Boost toggle sends a minimal SetAIBoostStatus payload and updates stat
   await expect.poll(() => server.requests.length).toBe(1);
   expect(server.requests[0]).toEqual({
     kind: "set",
+    methodId: "129",
     methodName: "SetAIBoostStatus",
     data: { Data: 0 },
     requestId: expect.any(String),

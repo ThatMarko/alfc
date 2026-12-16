@@ -1,3 +1,4 @@
+import { setMethods } from "../../../common/methods";
 import { MessageToServerKind } from "../../../common/types";
 import { Toggle } from "../components/Toggle";
 import { ToggleState } from "../utils/enums";
@@ -6,6 +7,7 @@ import { useBackendCommand, useBackendState } from "../utils/useWebSocket";
 export function Toggles() {
   const { isConnected, state } = useBackendState();
   const { isPending, runCommand } = useBackendCommand();
+  const gpuBoostMethod = setMethods.SetAIBoostStatus;
   if (!state) return null;
 
   return (
@@ -28,9 +30,11 @@ export function Toggles() {
               disabled={!isConnected || isPending}
               value={state.gpuBoost ? ToggleState.On : ToggleState.Off}
               onChange={() => {
+                if (!gpuBoostMethod) return;
                 void runCommand({
                   kind: MessageToServerKind.Set,
-                  methodName: "SetAIBoostStatus",
+                  methodId: gpuBoostMethod.methodId,
+                  methodName: gpuBoostMethod.methodName,
                   data: { Data: state.gpuBoost ? 0 : 1 },
                 });
               }}

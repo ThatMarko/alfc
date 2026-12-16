@@ -287,6 +287,17 @@ test("production web and Qt clients share authoritative state, errors, admitted 
     );
     await expect(page.getByText("48°C", { exact: true })).toBeVisible();
 
+    const gpuBoost = page.getByRole("checkbox", { name: "GPU Boost" });
+    await expect(gpuBoost).toBeChecked();
+    await gpuBoost.click();
+    await qt.wait(
+      (event) => event.event === "snapshot" && event.state?.gpuBoost === false,
+    );
+    await expect(gpuBoost).not.toBeChecked();
+    await expect(
+      page.getByRole("region", { name: "GPU boost settings" }),
+    ).toContainText("Disabled by the server.");
+
     const pl1 = page.getByLabel("PL1 (W)");
     const curve = page.getByLabel("CPU temperature for row 1");
     await pl1.fill("62");
