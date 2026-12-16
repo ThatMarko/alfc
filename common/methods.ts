@@ -35,60 +35,79 @@ function isOutputType(type: string): type is keyof typeof OUTPUT_TYPE_BYTES {
   return Object.hasOwn(OUTPUT_TYPE_BYTES, type);
 }
 
-function parseMof(mof: string) {
+export function parseMof(mof: string): WmiMethods {
   const methods: WmiMethods = {};
-  const rawMethods = mof.split("\n");
-  for (const rawMethod of rawMethods) {
+  const methodIds = new Set<string>();
+  for (const [index, rawMethod] of mof.split("\n").entries()) {
+    const line = rawMethod.trim();
+    if (line === "") continue;
     // parse metadata and raw args string
-    const match = rawMethod.match(
+    const match = line.match(
       /.+?\((?<methodId>.+?)\).+?Description\("(?<description>.+?)"\)] void (?<methodName>.+?)\((?<args>.+?)\);/,
     );
-    if (match && match.groups) {
-      const { methodId, description, methodName, args } = match.groups;
-      if (!methodId || !description || !methodName || !args) continue;
-
-      const inArgs: MethodArgument[] = [];
-      const outArgs: MethodArgument[] = [];
-      const rawArgs = args.substring(1).split(", [");
-      for (const rawArg of rawArgs) {
-        const argsMatch = rawArg.match(
-          /(?<kind>in|out), Description\("(?<description>.+?)"\)] (?<type>.+?) (?<name>.+?)$/,
-        );
-        if (argsMatch && argsMatch.groups) {
-          const { kind, description: argDesc, type, name } = argsMatch.groups;
-          if (!kind || !argDesc || !type || !name) continue;
-          if (kind === "in") {
-            if (!isInputType(type)) {
-              throw new TypeError(
-                `Unsupported in argument type '${type}' for ${methodName}.${name}`,
-              );
-            }
-            inArgs.push({ description: argDesc, type, name });
-          } else {
-            if (!isOutputType(type)) {
-              throw new TypeError(
-                `Unsupported out argument type '${type}' for ${methodName}.${name}`,
-              );
-            }
-            outArgs.push({ description: argDesc, type, name });
-          }
-        }
-      }
-
-      const outputBytes = outArgs.reduce(
-        (count, argument) => count + OUTPUT_TYPE_BYTES[argument.type],
-        0,
-      );
-
-      methods[methodName] = {
-        methodId,
-        methodName,
-        description,
-        inArgs,
-        outArgs,
-        outputBytes,
-      };
+    if (!match?.groups) {
+      throw new TypeError(`Malformed MOF method line ${index + 1}: ${line}`);
     }
+    const { methodId, description, methodName, args } = match.groups;
+    if (!methodId || !description || !methodName || !args) {
+      throw new TypeError(`Incomplete MOF method line ${index + 1}: ${line}`);
+    }
+    if (methodIds.has(methodId)) {
+      throw new TypeError(`Duplicate MOF method ID ${methodId}`);
+    }
+    if (Object.hasOwn(methods, methodName)) {
+      throw new TypeError(`Duplicate MOF method name ${methodName}`);
+    }
+    methodIds.add(methodId);
+
+    const inArgs: MethodArgument[] = [];
+    const outArgs: MethodArgument[] = [];
+    const rawArgs = args.substring(1).split(", [");
+    for (const rawArg of rawArgs) {
+      const argsMatch = rawArg.match(
+        /(?<kind>in|out), Description\("(?<description>.+?)"\)] (?<type>.+?) (?<name>.+?)$/,
+      );
+      if (!argsMatch?.groups) {
+        throw new TypeError(
+          `Malformed MOF argument for ${methodName}: ${rawArg}`,
+        );
+      }
+      const { kind, description: argDesc, type, name } = argsMatch.groups;
+      if (!kind || !argDesc || !type || !name) {
+        throw new TypeError(
+          `Incomplete MOF argument for ${methodName}: ${rawArg}`,
+        );
+      }
+      if (kind === "in") {
+        if (!isInputType(type)) {
+          throw new TypeError(
+            `Unsupported in argument type '${type}' for ${methodName}.${name}`,
+          );
+        }
+        inArgs.push({ description: argDesc, type, name });
+      } else {
+        if (!isOutputType(type)) {
+          throw new TypeError(
+            `Unsupported out argument type '${type}' for ${methodName}.${name}`,
+          );
+        }
+        outArgs.push({ description: argDesc, type, name });
+      }
+    }
+
+    const outputBytes = outArgs.reduce(
+      (count, argument) => count + OUTPUT_TYPE_BYTES[argument.type],
+      0,
+    );
+
+    methods[methodName] = {
+      methodId,
+      methodName,
+      description,
+      inArgs,
+      outArgs,
+      outputBytes,
+    };
   }
 
   const result: WmiMethods = {};
