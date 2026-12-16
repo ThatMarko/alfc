@@ -294,6 +294,32 @@ Item {
             compare(item.secondaryText, "Fixed 70%")
         }
 
+        function test_fullFixedOverrideShowsFailHotAndCriticalStates() {
+            backend.latestState = state({doFixedSpeed: true, fixedPercentage: 0})
+            backend.latestActivity = {avgCPUTemp: 60, avgGPUTemp: 55, appliedSpeed: 80, target: 80, sensorFailure: true}
+            backend.hasActivity = true
+            backend.hasFreshActivity = true
+            verify(fixture.full.fixedOverrideActive)
+            const modeTile = findChild(fixture.full, "modeMetricTile")
+            const hint = findChild(fixture.full, "modePolicyHint")
+            verify(modeTile !== null)
+            verify(hint !== null)
+            compare(modeTile.subtitle, "Stored speed 0% — override 80%")
+            verify(hint.text.indexOf("sensor-failure policy") >= 0)
+            verify(hint.text.indexOf("80%") >= 0)
+
+            backend.latestActivity = {avgCPUTemp: 96, avgGPUTemp: 70, appliedSpeed: 100, target: 100, sensorFailure: false}
+            verify(fixture.full.fixedOverrideActive)
+            verify(modeTile.subtitle.indexOf("override 100%") >= 0)
+            verify(hint.text.indexOf("critical temperatures") >= 0)
+
+            backend.latestState = state({doFixedSpeed: true, fixedPercentage: 70})
+            backend.latestActivity = {avgCPUTemp: 60, avgGPUTemp: 55, appliedSpeed: 50, target: 50, sensorFailure: false}
+            verify(!fixture.full.fixedOverrideActive)
+            compare(modeTile.subtitle, "Stored speed 70%")
+            verify(hint.text.indexOf("stays locked") >= 0)
+        }
+
         function test_missingStaleFailedAndUnconfirmedTelemetry() {
             compare(fixture.full.connectionSummaryText, "Connected, waiting for telemetry")
             backend.initialActivityTimedOut = true

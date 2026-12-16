@@ -106,6 +106,13 @@ PlasmaExtras.Representation {
     readonly property bool criticalThermalOverride: hasTelemetrySnapshot
         && !sensorFailure
         && Math.max(safeActivity.avgCPUTemp, safeActivity.avgGPUTemp) >= 95
+    readonly property bool fixedSensorOverride: hasTelemetrySnapshot
+        && fixedModeEnabled
+        && sensorFailure
+        && Math.round(safeActivity.target) > safeState.fixedPercentage
+        && (safeState.fixedPercentage === 0 || Math.round(safeActivity.target) === 100)
+    readonly property bool fixedOverrideActive: (criticalThermalOverride || fixedSensorOverride)
+        && Math.round(safeActivity.target) !== safeState.fixedPercentage
     readonly property bool restartRequired: hasState && safeState.restartRequired === true
     readonly property bool fixedModeEnabled: hasState
         && safeState.doFixedSpeed === true
@@ -592,6 +599,7 @@ PlasmaExtras.Representation {
                     }
 
                     MetricTile {
+                        objectName: "modeMetricTile"
                         label: i18n("Mode")
                         value: fullRoot.hasState
                             ? (fullRoot.fanControlAvailable
@@ -603,8 +611,12 @@ PlasmaExtras.Representation {
                         subtitle: fullRoot.hasState
                             ? (fullRoot.fanControlAvailable
                                 ? (fullRoot.fixedModeEnabled
-                                    ? i18n("Stored speed %1%",
-                                        fullRoot.safeState.fixedPercentage)
+                                    ? (fullRoot.fixedOverrideActive
+                                        ? i18n("Stored speed %1% — override %2%",
+                                            fullRoot.safeState.fixedPercentage,
+                                            Math.round(fullRoot.safeActivity.target))
+                                        : i18n("Stored speed %1%",
+                                            fullRoot.safeState.fixedPercentage))
                                     : i18n("Curve control active"))
                                 : i18n("Backend connected without fan control"))
                             : i18n("Waiting for state")
@@ -657,11 +669,18 @@ PlasmaExtras.Representation {
                 }
 
                 PlasmaComponents.Label {
+                    objectName: "modePolicyHint"
                     text: !fullRoot.fanControlAvailable
                         ? i18n("Fan control is not available on this system.")
                         : (fullRoot.fixedModeEnabled
-                            ? i18n("Fixed mode is active. Temperatures continue to update, but the fan output stays locked.")
-                            : i18n("Auto mode follows the stored CPU/GPU curves below."))
+                            ? (fullRoot.fixedOverrideActive
+                                ? (fullRoot.sensorFailure
+                                    ? i18n("Fixed mode is active, but the sensor-failure policy is commanding %1% fan speed.", Math.round(fullRoot.safeActivity.target))
+                                    : i18n("Fixed mode is active, but critical temperatures are commanding %1% fan speed.", Math.round(fullRoot.safeActivity.target)))
+                                : i18n("Fixed mode is active. Temperatures continue to update, but the fan output stays locked."))
+                            : (fullRoot.criticalThermalOverride
+                                ? i18n("Auto mode is active, but critical temperatures are commanding 100% fan speed.")
+                                : i18n("Auto mode follows the stored CPU/GPU curves below.")))
                     color: Kirigami.Theme.disabledTextColor
                     font: Kirigami.Theme.smallFont
                     wrapMode: Text.WordWrap

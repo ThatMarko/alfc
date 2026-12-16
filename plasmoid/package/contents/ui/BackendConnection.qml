@@ -92,6 +92,7 @@ Item {
         reconnectTimer.stop()
         reconnectDelay = root.initialReconnectDelay
         lastError = ""
+        root.lastRequestError = ""
         lastPongTime = 0
         failPendingRequests(i18n("Backend connection was reset before the request completed."))
         clearCachedData()
@@ -109,6 +110,7 @@ Item {
     function retryWithBackoff() {
         reconnectTimer.stop()
         lastPongTime = 0
+        root.lastRequestError = ""
         failPendingRequests(i18n("Backend connection timed out before the request completed."))
         clearCachedData()
         keepaliveTimer.stop()
@@ -227,6 +229,7 @@ Item {
                     ? i18n("The backend sent an invalid state snapshot.")
                     : i18n("Unsupported backend protocol %1. This widget requires ALFC 1.1 or a newer 1.x version.",
                         root.protocolVersion)
+                root.lastRequestError = ""
                 root.failPendingRequests(root.lastError)
                 // A later invalidation also retires readiness. Repeated bad
                 // snapshots must not postpone an already-running deadline.
@@ -351,6 +354,7 @@ Item {
             } else if (socket.status === WebSocket.Closed) {
                 console.info("BackendConnection: Closed")
                 root.lastPongTime = 0
+                root.lastRequestError = ""
                 root.failPendingRequests(i18n("Connection lost before the request completed."))
                 root.clearCachedData()
                 keepaliveTimer.stop()
@@ -362,6 +366,7 @@ Item {
                 console.error("BackendConnection: Error: " + socket.errorString)
                 root.lastError = socket.errorString
                 root.lastPongTime = 0
+                root.lastRequestError = ""
                 root.failPendingRequests(i18n("Connection lost before the request completed."))
                 root.clearCachedData()
                 keepaliveTimer.stop()

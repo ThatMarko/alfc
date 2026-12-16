@@ -279,6 +279,16 @@ Item {
             compare(Object.keys(backend.pendingRequests).length, 0)
         }
 
+        function test_reconnectClearsStaleLocalRequestError() {
+            const rejected = backend.applyTune(0, 100)
+            tryCompare(finished, "count", 1)
+            compare(finished.signalArguments[0][0], rejected)
+            verify(backend.lastRequestError.indexOf("PL1") >= 0)
+            backend.reconnect()
+            compare(backend.lastRequestError, "")
+            tryCompare(backend, "ready", true, 4000)
+        }
+
         function test_reconnectRetainsBackoffAfterManualRetry() {
             server.accept = false
             backend.reconnect()
