@@ -1218,7 +1218,7 @@ describe("websocket contract", () => {
       kind: MessageToClientKind.Error,
       methodId: "fan-table-invalid",
       methodName: "SetFanTable",
-      data: "INVALID_PAYLOAD: fantable requires ascending CPU and GPU tables with speeds from 0 to 100 that do not decrease and reach at least 85% by 90°C",
+      data: "INVALID_PAYLOAD: fantable requires ascending CPU and GPU tables with temperatures from 0 to 90, non-decreasing speeds from 0 to 100, and a last entry reaching at least 85% by 90°C",
     });
   });
 

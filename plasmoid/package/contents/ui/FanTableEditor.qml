@@ -245,8 +245,8 @@ ColumnLayout {
                 return i18n("%1 fan curve contains invalid numbers.", label)
             }
 
-            if (temp < 0 || temp > 110) {
-                return i18n("%1 temperatures must stay between 0 and 110\u00B0C.", label)
+            if (temp < 0 || temp > 90) {
+                return i18n("%1 temperatures must stay between 0 and 90\u00B0C.", label)
             }
 
             if (speed < 0 || speed > 100) {
@@ -279,7 +279,7 @@ ColumnLayout {
         }
 
         const last = table[table.length - 1]
-        if (last[0] > 90 || last[1] < 85) {
+        if (last[1] < 85) {
             return i18n("%1 fan curve must reach at least 85% fan speed by 90\u00B0C.", label)
         }
 
@@ -703,10 +703,10 @@ ColumnLayout {
                         horizontalAlignment: Text.AlignHCenter
                         Accessible.name: root.pointTemperatureAccessibleName(
                             row.index)
-                        Accessible.description: i18n("Enter a temperature from 0 to 110 degrees Celsius. Fractional values are supported.")
+                        Accessible.description: i18n("Enter a temperature from 0 to 90 degrees Celsius. Fractional values are supported.")
                         validator: DoubleValidator {
                             bottom: 0
-                            top: 110
+                            top: 90
                             locale: "C"
                             notation: DoubleValidator.StandardNotation
                         }

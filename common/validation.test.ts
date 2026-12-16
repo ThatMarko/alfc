@@ -37,13 +37,13 @@ describe("validateFanTable", () => {
     expect(validateFanTable([[0, 0]])).toMatch(/at least 85%/);
     // A single low entry caps the fans at 10% at any temperature.
     expect(validateFanTable([[30, 10]])).toMatch(/at least 85%/);
-    // Reaching full speed only at 110°C leaves 90°C uncooled.
+    // Thresholds cannot exceed the emergency ceiling.
     expect(
       validateFanTable([
         [40, 15],
-        [110, 100],
+        [95, 100],
       ]),
-    ).toMatch(/at least 85%/);
+    ).toMatch(/between 0 and 90/);
   });
 
   it("accepts the emergency-floor boundary exactly", () => {
@@ -62,7 +62,7 @@ describe("validateFanTable", () => {
         [40, 15],
         [90.5, 100],
       ]),
-    ).toMatch(/at least 85%/);
+    ).toMatch(/between 0 and 90/);
   });
 
   it("accepts a full 16-entry table", () => {
@@ -93,7 +93,7 @@ describe("validateFanTable", () => {
 
   it("keeps the existing shape rules", () => {
     expect(validateFanTable([])).toMatch(/at least one entry/);
-    expect(validateFanTable([[111, 50]])).toMatch(/between 0 and 110/);
+    expect(validateFanTable([[111, 50]])).toMatch(/between 0 and 90/);
     expect(validateFanTable([[40, 101]])).toMatch(/between 0 and 100/);
     expect(
       validateFanTable([

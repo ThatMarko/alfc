@@ -78,7 +78,7 @@ still rejects the save. The active configuration is still broadcast with a
 
 `fixedPercentage` is an integer `0..100`; CPU limits are integer watts PL1
 `15..115`, PL2 `15..150`, with PL1 no higher than PL2.
-CPU/GPU curves accept non-empty, strictly ascending temperatures `0..110` and
+CPU/GPU curves accept non-empty, strictly ascending temperatures `0..90` and
 percentages `0..100`, including fractions, with non-decreasing speeds, at most
 16 entries, and a last entry reaching at least 85% by 90°C. These constraints are shared by the
 server, web UI, and widget. Errors use

@@ -146,11 +146,20 @@ describe("getFanTableRowError", () => {
       ]),
     ).toEqual({
       row: 1,
-      reason: "temperature must be between 0 and 110",
+      reason: "temperature must be between 0 and 90",
+    });
+    expect(
+      getFanTableRowError([
+        ["40", "15"],
+        ["95", "100"],
+      ]),
+    ).toEqual({
+      row: 1,
+      reason: "temperature must be between 0 and 90",
     });
     expect(getFanTableRowError([["-5", "15"]])).toEqual({
       row: 0,
-      reason: "temperature must be between 0 and 110",
+      reason: "temperature must be between 0 and 90",
     });
   });
 
@@ -222,7 +231,7 @@ describe("getFanTableRowError", () => {
     expect(
       getFanTableRowError([
         ["40", "15"],
-        ["95", "100"],
+        ["89", "84.9"],
       ]),
     ).toEqual({
       row: 1,

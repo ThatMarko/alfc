@@ -128,11 +128,11 @@ export function getFanTableValidation(
           field: "temperature",
           reason: "temperature must be a finite number",
         });
-      } else if (temperature < 0 || temperature > 110) {
+      } else if (temperature < 0 || temperature > MAX_EMERGENCY_FAN_TEMP) {
         record({
           row,
           field: "temperature",
-          reason: "temperature must be between 0 and 110",
+          reason: `temperature must be between 0 and ${MAX_EMERGENCY_FAN_TEMP}`,
         });
       } else if (temperature <= previousTemperature) {
         record({
@@ -179,16 +179,16 @@ export function getFanTableValidation(
     });
   }
 
-  if (lastValidTemperature !== null && lastValidSpeed !== null) {
-    const tooHot = lastValidTemperature > MAX_EMERGENCY_FAN_TEMP;
-    const tooSlow = lastValidSpeed < MIN_EMERGENCY_FAN_SPEED;
-    if (tooHot || tooSlow) {
-      record({
-        row: table.length - 1,
-        field: tooHot && tooSlow ? "both" : tooHot ? "temperature" : "speed",
-        reason: `the last entry must reach at least ${MIN_EMERGENCY_FAN_SPEED}% fan speed by ${MAX_EMERGENCY_FAN_TEMP}°C`,
-      });
-    }
+  if (
+    lastValidTemperature !== null &&
+    lastValidSpeed !== null &&
+    lastValidSpeed < MIN_EMERGENCY_FAN_SPEED
+  ) {
+    record({
+      row: table.length - 1,
+      field: "speed",
+      reason: `the last entry must reach at least ${MIN_EMERGENCY_FAN_SPEED}% fan speed by ${MAX_EMERGENCY_FAN_TEMP}°C`,
+    });
   }
 
   return { rowErrors, firstError };

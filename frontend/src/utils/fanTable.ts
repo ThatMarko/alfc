@@ -1,3 +1,5 @@
+import { MAX_EMERGENCY_FAN_TEMP } from "../../../common/validation";
+
 // A valid curve may use adjacent IEEE-754 temperatures. Inserting a midpoint
 // must never round back to an existing row and create a duplicate temperature.
 export function fanTableInsertionTemperature(
@@ -7,7 +9,12 @@ export function fanTableInsertionTemperature(
   const raw = table[row]?.[0];
   if (raw === undefined || raw.trim() === "") return null;
   const current = Number(raw);
-  if (!Number.isFinite(current) || current <= 0 || current > 110) return null;
+  if (
+    !Number.isFinite(current) ||
+    current <= 0 ||
+    current > MAX_EMERGENCY_FAN_TEMP
+  )
+    return null;
   if (row === 0) return current / 2;
   const previousRaw = table[row - 1]?.[0];
   if (previousRaw === undefined || previousRaw.trim() === "") return null;

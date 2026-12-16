@@ -46,6 +46,18 @@ describe("FanCurveGraph helpers", () => {
     ).toBe(true);
     expect(
       parseCurveDraft([
+        ["40", "15", "r1"],
+        ["90", "100", "r2"],
+      ]).hasInvalid,
+    ).toBe(false);
+    expect(
+      parseCurveDraft([
+        ["40", "15", "r1"],
+        ["90.5", "100", "r2"],
+      ]).hasInvalid,
+    ).toBe(true);
+    expect(
+      parseCurveDraft([
         ["40", "60", "r1"],
         ["80", "40", "r2"],
       ]).isOrdered,

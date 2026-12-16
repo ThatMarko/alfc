@@ -60,7 +60,17 @@ describe("fan curve row insertion", () => {
   });
 
   it("disables insertion at zero and into invalid drafts", () => {
-    for (const value of ["0", "", " ", "NaN", "Infinity", "-1", "111"]) {
+    for (const value of [
+      "0",
+      "",
+      " ",
+      "NaN",
+      "Infinity",
+      "-1",
+      "90.5",
+      "91",
+      "111",
+    ]) {
       expect(fanTableInsertionTemperature([[value, "15"]], 0)).toBeNull();
     }
     expect(fanTableInsertionTemperature([], 0)).toBeNull();

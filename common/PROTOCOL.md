@@ -141,7 +141,7 @@ not establish Windows CPU-tuning support. Linux RAPL tuning is a separate backen
 See [PORTING_REVIEW.md](../PORTING_REVIEW.md) for the Windows gate and limitations.
 
 A `FanTable` is a non-empty array of `[temperature, percentage]` pairs. Both
-numbers must be finite; temperatures are `0..110` degrees Celsius and strictly
+numbers must be finite; temperatures are `0..90` degrees Celsius and strictly
 ascending, and percentages are `0..100` and must not decrease as temperature
 rises. Fractions are valid. A table holds at most 16 entries, and its last
 entry must reach at least 85% fan speed by 90°C, so the curve can always cool

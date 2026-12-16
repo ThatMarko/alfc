@@ -43,8 +43,8 @@ export function validateFanTable(table: unknown): string | null {
 
     const [temperature, speed] = entry;
 
-    if (temperature < 0 || temperature > 110) {
-      return `temperatures must be between 0 and 110 (got ${temperature})`;
+    if (temperature < 0 || temperature > MAX_EMERGENCY_FAN_TEMP) {
+      return `temperatures must be between 0 and ${MAX_EMERGENCY_FAN_TEMP} (got ${temperature})`;
     }
 
     if (speed < 0 || speed > 100) {
@@ -72,11 +72,7 @@ export function validateFanTable(table: unknown): string | null {
   // high speed while the machine is hot (for example [[30, 10]] or an
   // all-zero table) cannot cool the hardware at all.
   const last = table[table.length - 1];
-  if (
-    !last ||
-    last[0] > MAX_EMERGENCY_FAN_TEMP ||
-    last[1] < MIN_EMERGENCY_FAN_SPEED
-  ) {
+  if (!last || last[1] < MIN_EMERGENCY_FAN_SPEED) {
     return `the last entry must reach at least ${MIN_EMERGENCY_FAN_SPEED}% fan speed by ${MAX_EMERGENCY_FAN_TEMP}°C`;
   }
 

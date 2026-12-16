@@ -1266,6 +1266,13 @@ test("invalid curve and fixed-speed drafts show inline validation and focus inva
   await expect(cpuTempRow2).toBeFocused();
   await curves.getByRole("button", { name: "Reload" }).click();
   await expect(cpuTempRow2).toHaveValue("83");
+  await cpuTempRow2.fill("95");
+  await expect(cpuTempRow2).toHaveAttribute("aria-invalid", "true");
+  await expect(
+    curves.getByText(/Row 2: temperature must be between 0 and 90/),
+  ).toBeVisible();
+  await curves.getByRole("button", { name: "Reload" }).click();
+  await expect(cpuTempRow2).toHaveValue("83");
 
   const fixedForm = page.getByRole("form", { name: "Fixed speed preset" });
   const fixedInput = page.getByLabel("Fixed fan speed percentage");
