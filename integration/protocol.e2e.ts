@@ -302,19 +302,24 @@ test("production web and Qt clients share authoritative state, errors, admitted 
     const curve = page.getByLabel("CPU temperature for row 1");
     await pl1.fill("62");
     await curve.fill("41.5");
+    const gpuReenabledAt = qt.events.length;
     expect(
       (
         await qtRequest(qt, {
           kind: "set",
           methodId: "129",
           methodName: "SetAIBoostStatus",
-          data: { Data: 0 },
+          data: { Data: 1 },
         })
       ).ok,
     ).toBe(true);
+    await qt.wait(
+      (event) => event.event === "snapshot" && event.state?.gpuBoost === true,
+      gpuReenabledAt,
+    );
     await expect(
       page.getByRole("checkbox", { name: "GPU Boost" }),
-    ).not.toBeChecked();
+    ).toBeChecked();
     await expect(pl1).toHaveValue("62");
     await expect(curve).toHaveValue("41.5");
 
