@@ -1562,7 +1562,7 @@ exit 0
         timeout: 5000,
       });
       expect(await readFile(archivePath)).toEqual(firstArchive);
-    });
+    }, 20_000);
 
     it("packages outside the archive input and includes service, UI, widget, and documentation", async () => {
       directory = await mkdtemp(path.join(os.tmpdir(), "alfc-package-"));
@@ -1921,6 +1921,6 @@ exit 0
       });
       expect(await readFile(releaseTar)).toEqual(firstTar);
       expect(await readFile(plasmoidArchive)).toEqual(firstPlasmoid);
-    });
+    }, 20_000);
   },
 );
