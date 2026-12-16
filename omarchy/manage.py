@@ -91,8 +91,9 @@ def _copy_unrelated_entries(target, staged):
 
 
 def _swap_directories(staged, target):
+    """Replace target with staged and return the old tree's path for cleanup."""
     if _exchange_directories(staged, target):
-        return
+        return staged
     backup = target.parent / f".{target.name}.previous-{secrets.token_hex(8)}"
     target.rename(backup)
     try:
@@ -100,7 +101,22 @@ def _swap_directories(staged, target):
     except BaseException:
         backup.rename(target)
         raise
-    shutil.rmtree(backup, ignore_errors=True)
+    return backup
+
+
+def _remove_tree(path, description):
+    if path is None:
+        return
+    try:
+        if path.is_symlink() or not path.is_dir():
+            path.unlink(missing_ok=True)
+        else:
+            shutil.rmtree(path)
+    except OSError as error:
+        print(
+            f"ALFC module: warning: could not remove {description} at {path}: {error}",
+            file=sys.stderr,
+        )
 
 
 def install(target, source):
@@ -113,23 +129,27 @@ def install(target, source):
     target.parent.mkdir(parents=True, exist_ok=True)
     # Stage in the destination filesystem. No command interpolation, elevated
     # process, shell config edit, or desktop restart is needed.
-    with tempfile.TemporaryDirectory(
-        prefix=".alfc-stage-", dir=target.parent, ignore_cleanup_errors=True
-    ) as staging:
-        staged = Path(staging)
+    staged = Path(tempfile.mkdtemp(prefix=".alfc-stage-", dir=target.parent))
+    cleanup_path = staged
+    try:
         for name, entry in inputs.items():
             shutil.copyfile(entry, staged / name)
             (staged / name).chmod(0o644)
         (staged / MARKER).write_text(IDENTITY)
         if not target.exists():
             staged.rename(target)
+            cleanup_path = None
         else:
             check_owned(target)
             # Replace all owned files as one directory so an interruption can
             # never leave Widget.qml, Backend.qml and Protocol.js mixed across
             # releases; unrelated user entries are carried into the new tree.
             _copy_unrelated_entries(target, staged)
-            _swap_directories(staged, target)
+            previous = _swap_directories(staged, target)
+            cleanup_path = None
+            _remove_tree(previous, "previous module")
+    finally:
+        _remove_tree(cleanup_path, "staging directory")
     return {"id": "alfc", "type": "qml", "source": str(target / "Widget.qml")}
 
 

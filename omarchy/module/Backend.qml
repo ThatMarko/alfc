@@ -130,6 +130,10 @@ Item {
         if (!Protocol.isRecord(envelope)) return
         if (envelope.kind === "state") {
             if (!Protocol.isState(envelope.data)) {
+                // An invalid snapshot after a ready session starts a fresh
+                // readiness grace period; repeated invalid snapshots while
+                // not ready must not extend that deadline.
+                if (root.ready) root.openedAt = Date.now()
                 root.state = null
                 root.activity = null
                 root.currentActivity = false

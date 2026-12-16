@@ -154,7 +154,9 @@ freshness timer while connecting or connected, and one single-shot reconnect tim
 delay grows from one to thirty seconds; heartbeats occur every twenty-five
 seconds, with a sixty-second response watchdog. A connection without a valid
 initial snapshot is retried after ten seconds; a peer that never completes its
-WebSocket handshake also has a ten-second deadline. Telemetry uses the existing
+WebSocket handshake also has a ten-second deadline. An invalid snapshot after a
+ready session starts a fresh ten-second snapshot grace period; repeated invalid
+snapshots do not extend it. Telemetry uses the existing
 subscription, without periodic subprocesses or independent hardware polling.
 Multiple monitors/modules or other clients each have their own bounded
 connection. Destruction closes the socket, cancels reconnects, and hides its
@@ -177,7 +179,10 @@ privileged network exposure is added. See [common/PROTOCOL.md](common/PROTOCOL.m
 
 Rerun `bash omarchy/install.sh` from the new extracted release/source to upgrade
 the owned module files, then reload the shell configuration. Existing inline
-settings and unrelated files are preserved. Back up local edits to the module's
+settings and unrelated files are preserved. Owned files are replaced through a
+directory swap so an interrupted upgrade does not mix release files; cleanup
+failures for an old staging/previous tree are reported with a warning and path.
+Back up local edits to the module's
 own QML before upgrading; owned code files are replaced. A foreign directory,
 ownership marker, or symlink in an owned file causes installation/removal to
 fail instead of following it.

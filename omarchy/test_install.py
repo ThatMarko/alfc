@@ -1,5 +1,7 @@
 """Disposable fixtures for the actual installer; never touches a host desktop."""
 
+from contextlib import redirect_stderr
+import io
 import json
 from pathlib import Path
 import subprocess
@@ -151,6 +153,43 @@ class InstallationTests(unittest.TestCase):
         manage.install(self.target, self.make_release("release-two"))
         self.assertTrue(link.is_symlink())
         self.assertEqual(link.readlink(), Path("notes/reminder.txt"))
+        self.assertEqual((self.target / "Widget.qml").read_text(),
+                         "release-two widget")
+
+    def test_fallback_swap_upgrades_and_preserves_unrelated_entries(self):
+        manage.install(self.target, self.source)
+        (self.target / "notes").mkdir()
+        (self.target / "notes" / "reminder.txt").write_text("keep")
+        with mock.patch.object(manage, "_exchange_directories", return_value=False):
+            manage.install(self.target, self.make_release("release-two"))
+        self.assertEqual((self.target / "Widget.qml").read_text(),
+                         "release-two widget")
+        self.assertEqual((self.target / "notes" / "reminder.txt").read_text(),
+                         "keep")
+        self.assertEqual({entry.name for entry in self.target.parent.iterdir()},
+                         {self.target.name})
+
+    def test_previous_tree_cleanup_failure_warns_with_leftover_path(self):
+        manage.install(self.target, self.source)
+        (self.target / "notes").mkdir()
+        (self.target / "notes" / "reminder.txt").write_text("keep")
+        real_rmtree = manage.shutil.rmtree
+
+        def fail_leftover(path, *args, **kwargs):
+            if ".alfc.previous-" in str(path) or ".alfc-stage-" in str(path):
+                raise PermissionError("busy")
+            return real_rmtree(path, *args, **kwargs)
+
+        stderr = io.StringIO()
+        with mock.patch.object(manage, "_exchange_directories", return_value=False), \
+                mock.patch.object(manage.shutil, "rmtree", side_effect=fail_leftover), \
+                redirect_stderr(stderr):
+            manage.install(self.target, self.make_release("release-two"))
+        self.assertIn("could not remove previous module", stderr.getvalue())
+        leftovers = [entry for entry in self.target.parent.iterdir()
+                     if entry.name.startswith(".alfc.previous-")]
+        self.assertEqual(len(leftovers), 1)
+        self.assertTrue((leftovers[0] / "Widget.qml").is_file())
         self.assertEqual((self.target / "Widget.qml").read_text(),
                          "release-two widget")
 
