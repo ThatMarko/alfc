@@ -204,9 +204,10 @@ Upgrades keep your configuration as long as you upgrade in the same place:
   into the new folder, then install from the new one. See
   [WINDOWS.md](WINDOWS.md#upgrade-or-move-to-a-new-release).
 
-An older file loads if all seven settings fields are present and valid;
-otherwise ALFC uses the defaults (see [Configuration](#configuration)).
-Capability and restart fields from older files are ignored.
+An older file loads each valid setting independently; missing or invalid fields
+reset to their defaults while remaining valid settings are preserved (see
+[Configuration](#configuration)). An unparseable or non-object file uses all
+defaults. Capability and restart fields from older files are ignored.
 
 ## Desktop integrations
 
