@@ -64,7 +64,7 @@ describe("Windows service wrapper configuration", () => {
     expect(source).toMatch(/^alfc\.exe\s*$/m);
   });
 
-  it("uses WinSW v2.12 shutdown settings that allow the 12-second BIOS handoff", async () => {
+  it("uses WinSW v2.12 shutdown settings that allow the 13-second BIOS handoff", async () => {
     const config = await readFile(
       path.join(import.meta.dirname, "scripts/alfc-service.xml"),
       "utf8",

@@ -12,6 +12,8 @@ Do not run install/uninstall against the development host during verification.
 | `scripts/linux/install.sh`, `uninstall.sh`, `run.sh` | Linux service management and foreground execution                   |
 | `scripts/linux/alfc.service`                         | Shared systemd template; AUR substitutes its installation directory |
 | `scripts.test.ts`                                    | Isolated script execution and wrapper shutdown regression checks    |
+| `linux-lifecycle.test.ts`                            | Linux service installer lifecycle checks                            |
+| `aur-lifecycle.test.ts`                              | AUR lifecycle, digests, systemd template, and metadata checks       |
 | `version-sync.test.ts`                               | Manifest and KPackage release-version equality check                |
 
 ## Safety and lifecycle
@@ -55,7 +57,7 @@ WinSW XML names are case-sensitive. The pinned
 uses lowercase `workingdirectory`, `stopparentprocessfirst`, and `stoptimeout`,
 but mixed-case `delayedAutoStart`, `sizeThreshold`, and `keepFiles`. Preserve each
 name's exact spelling, including attribute names. The stop timeout is 15 seconds
-so the backend's 12-second bounded BIOS handoff can finish. WinSW first sends
+so the backend's 13-second bounded BIOS handoff can finish. WinSW first sends
 Ctrl+C, then forcibly terminates processes that do not stop. Never describe this
 as a guarantee that unresponsive firmware restored successfully. Windows logs
 roll beside the wrapper. Both Windows builders must stage the exact pinned
@@ -109,8 +111,8 @@ systems fail before mutation; do not fall back to `killall`.
 
 ## Verification
 
-Run `bunx vitest run bootstrap/scripts.test.ts bootstrap/linux-lifecycle.test.ts`
-with the repository toolchain.
+Run `bunx vitest run bootstrap` (or `bun run all-checks`) with the repository
+toolchain to execute the scripts, lifecycle, AUR, and version-sync suites.
 Linux script tests rebase every privileged filesystem target into a temporary
 directory and replace service commands. They verify fresh installation, upgrade,
 config preservation, explicit purge, obsolete asset removal, failed stop/restart

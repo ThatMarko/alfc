@@ -104,12 +104,13 @@ or update the AUR package instead.
    installation on supported hardware before publishing.
 6. Packaging-source licensing: following Arch Linux
    [RFC-0040](https://rfc.archlinux.page/0040-license-package-sources/), AUR
-   packaging sources (`PKGBUILD`, `alfc.install`, hooks, and helper scripts) are
-   submitted under `0BSD` (SPDX) while the upstream ALFC software remains
-   licensed under `MIT`.
+   packaging sources (`PKGBUILD`, `alfc.install`, hooks, helper scripts, and
+   `LICENSE`) are submitted under `0BSD` (SPDX) while the upstream ALFC software
+   remains licensed under `MIT`. The `LICENSE` file in this directory contains
+   the 0BSD text.
 
 For the first submission, clone `ssh://aur@aur.archlinux.org/alfc-bin.git` and
-copy these five checked-in files from this checkout — **do not copy
+copy these six checked-in files from this checkout — **do not copy
 `aur/alfc.service`** (it is generated from the archive template during
 `package()`):
 
@@ -118,10 +119,12 @@ copy these five checked-in files from this checkout — **do not copy
 - `alfc-stop-service.hook`
 - `alfc-package-stop`
 - `alfc.desktop`
+- `LICENSE`
 
 Generate `.SRCINFO` in that AUR checkout (`makepkg --printsrcinfo > .SRCINFO`),
-commit those **six** files (`PKGBUILD`, `.SRCINFO`, `alfc.install`,
-`alfc-stop-service.hook`, `alfc-package-stop`, `alfc.desktop`), and push it.
+commit those **seven** files (`PKGBUILD`, `.SRCINFO`, `alfc.install`,
+`alfc-stop-service.hook`, `alfc-package-stop`, `alfc.desktop`, `LICENSE`), and
+push it.
 Later updates follow the same version/checksum/source-info sequence. Do not
 assume a path such as `../PKGBUILD` points back to this repository after cloning
 elsewhere.

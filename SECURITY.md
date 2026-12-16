@@ -46,10 +46,12 @@ artifacts can use different native helpers and do not establish current behavior
   Hardware changes use WebSocket commands, with bounded message size, queue,
   and backpressure. Raw diagnostics are powerful despite signature validation;
   managed fan setters are blocked to preserve controller ownership.
-- Production configuration resides beside the executable. Protect its directory
-  and binaries against unprivileged modification. Invalid configurations fall
-  back to defaults; validation bounds are not proof that those settings are
-  appropriate for a particular laptop.
+- Production configuration resides beside the executable (or at
+  `ALFC_CONFIG_PATH`, as used by the Arch package). Protect its directory and
+  binaries against unprivileged modification. Invalid fields in a parseable
+  configuration reset individually while valid settings are preserved;
+  unreadable, unparseable, or non-object files use defaults. Validation bounds
+  are not proof that those settings are appropriate for a particular laptop.
 - Windows WMI executes native COM/FFI in a dedicated worker. Optional CPU tuning
   uses a separate worker. Workers isolate blocking calls and watchdog state;
   they are not privilege or memory-security sandboxes. NativeAOT libraries

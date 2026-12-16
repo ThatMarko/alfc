@@ -67,7 +67,8 @@ until healthy readings drop below 90°C.
 If an individual field is invalid (for example, when upgrading a legacy config
 whose fan curve or 0–200 W power limits no longer meet the tightened bounds),
 ALFC logs which field(s) were reset to defaults and preserves the remaining
-valid settings. If the file is unparseable, not an object, or has no valid
+valid settings (PL1 and PL2 are validated as a pair and reset together when
+either is invalid). If the file is unparseable, not an object, or has no valid
 fields, ALFC logs `[State] Corrupt or invalid config detected, using defaults.`
 (or `Failed to load config, using defaults`) and runs with all defaults. The
 next change made in a client then saves a complete new file. Keep a backup if

@@ -168,8 +168,9 @@ sudo systemctl start alfc      # OpenRC: sudo rc-service alfc start
 ```
 
 The fields and their limits are listed in
-[OPERATIONS.md](OPERATIONS.md#configuration). An invalid file makes ALFC use
-the built-in defaults for every field.
+[OPERATIONS.md](OPERATIONS.md#configuration). A file that cannot be parsed or
+is not an object uses all built-in defaults; for a parseable object, invalid
+fields reset individually and valid settings are preserved.
 
 ### systemd service hardening
 

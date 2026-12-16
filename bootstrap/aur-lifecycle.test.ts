@@ -95,6 +95,18 @@ describe("AUR packaging metadata and systemd hardening", () => {
     expect(desktop).toContain("Icon=computer-laptop");
   });
 
+  it("ships the 0BSD packaging-source license and lists it for AUR submission", async () => {
+    const license = await readFile(path.join(aurDirectory, "LICENSE"), "utf8");
+    expect(license).toContain("BSD Zero Clause License");
+    expect(license).toContain(
+      "Permission to use, copy, modify, and/or distribute this software",
+    );
+    expect(license).toContain('THE SOFTWARE IS PROVIDED "AS IS"');
+    const readme = await readFile(path.join(aurDirectory, "README.md"), "utf8");
+    expect(readme).toContain("`LICENSE`");
+    expect(readme).toMatch(/^- `LICENSE`$/m);
+  });
+
   it("keeps aur/alfc.service aligned with the shared template and Bun-compatible systemd hardening", async () => {
     const template = await readFile(
       path.join(import.meta.dirname, "scripts/linux/alfc.service"),

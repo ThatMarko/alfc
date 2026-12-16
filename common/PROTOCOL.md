@@ -207,9 +207,11 @@ new configuration; partial hardware writes may still require recovery, so client
 must not infer physical rollback from an error response.
 
 The configuration loader uses the same curve, fixed-percentage, and power-limit
-constraints. An absent, malformed, or invalid file selects the complete defaults:
-CPU `[[40,15],[83,50],[88,100]]`, GPU `[[40,15],[78,50],[83,100]]`, automatic mode,
-50% stored fixed speed, GPU boost enabled, PL1 37 W, and PL2 106 W. Only these
+constraints. An absent, unparseable, or non-object file selects the complete
+defaults: CPU `[[40,15],[83,50],[88,100]]`, GPU `[[40,15],[78,50],[83,100]]`,
+automatic mode, 50% stored fixed speed, GPU boost enabled, PL1 37 W, and PL2
+106 W. A parseable object preserves valid fields and resets only invalid or
+missing fields (PL1 and PL2 reset together when either is invalid). Only these
 settings are loaded/saved. `protocolVersion`, capability flags, `restartRequired`,
 and unknown properties cannot be injected through a config file.
 
