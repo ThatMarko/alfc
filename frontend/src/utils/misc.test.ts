@@ -125,6 +125,34 @@ describe("getFanTableValidation", () => {
       reason: "temperature must be between 0 and 90",
     });
   });
+
+  it("stores speed errors and missing-row both-field errors", () => {
+    const speedResult = getFanTableValidation([
+      ["40", "15"],
+      ["50", "120"],
+      ["60", "100"],
+    ]);
+    expect(speedResult.firstError).toEqual({
+      row: 1,
+      field: "speed",
+      reason: "fan speed must be a finite number from 0 to 100",
+    });
+    expect(speedResult.rowErrors.get(1)).toEqual(speedResult.firstError);
+
+    const missing: [string, string][] = [
+      ["40", "15"],
+      ["50", "50"],
+      ["60", "100"],
+    ];
+    delete missing[1];
+    const missingResult = getFanTableValidation(missing);
+    expect(missingResult.firstError).toEqual({
+      row: 1,
+      field: "both",
+      reason: "row is missing",
+    });
+    expect(missingResult.rowErrors.get(1)).toEqual(missingResult.firstError);
+  });
 });
 
 describe("getFanTableRowError", () => {

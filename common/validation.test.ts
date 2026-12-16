@@ -2,6 +2,7 @@ import {
   MAX_FAN_TABLE_ENTRIES,
   validateFanTable,
   parsePowerLimits,
+  validateFixedPercentage,
   validatePowerLimits,
 } from "./validation";
 
@@ -102,6 +103,26 @@ describe("validateFanTable", () => {
       ]),
     ).toMatch(/strictly ascending/);
     expect(validateFanTable([[40.5, "50"]])).toMatch(/finite numbers/);
+  });
+});
+
+describe("validateFixedPercentage", () => {
+  it("accepts the inclusive percentage bounds", () => {
+    expect(validateFixedPercentage(0)).toBeNull();
+    expect(validateFixedPercentage(50)).toBeNull();
+    expect(validateFixedPercentage(100)).toBeNull();
+  });
+
+  it("rejects out-of-range, fractional, and non-number values", () => {
+    expect(validateFixedPercentage(-1)).toBe(
+      "must be between 0 and 100 (got -1)",
+    );
+    expect(validateFixedPercentage(101)).toBe(
+      "must be between 0 and 100 (got 101)",
+    );
+    expect(validateFixedPercentage(50.5)).toBe("must be an integer");
+    expect(validateFixedPercentage("50")).toBe("must be an integer");
+    expect(validateFixedPercentage(Number.NaN)).toBe("must be an integer");
   });
 });
 
