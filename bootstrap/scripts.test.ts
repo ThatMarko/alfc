@@ -1612,27 +1612,24 @@ exit 0
           await writeFile(path.join(directory, name), "fixture");
         }
       }
-      for (const name of [
-        "AGENTS.md",
-        "ARCHITECTURE.md",
-        "CODE_OF_CONDUCT.md",
-        "CONTRIBUTING.md",
-        "LINUX.md",
-        "MAINTENANCE_REVIEW.md",
-        "OMARCHY.md",
-        "OPERATIONS.md",
-        "PORTING_REVIEW.md",
-        "README.md",
-        "RELEASING.md",
-        "ROADMAP.md",
-        "SECURITY.md",
-        "WINDOWS.md",
-        "common/PROTOCOL.md",
-        "common/COMPATIBILITY.md",
+      const rootDocs = (await readdir(repositoryRoot))
+        .filter((name) => name.endsWith(".md"))
+        .sort();
+      const commonDocs = (await readdir(path.join(repositoryRoot, "common")))
+        .filter((name) => name.endsWith(".md"))
+        .sort();
+      const plasmoidDocs = (
+        await readdir(path.join(repositoryRoot, "plasmoid"))
+      )
+        .filter((name) => name.endsWith(".md"))
+        .sort();
+      const documentationFiles = [
+        ...rootDocs,
+        ...commonDocs.map((name) => `common/${name}`),
+        ...plasmoidDocs.map((name) => `plasmoid/${name}`),
         "aur/README.md",
-        "plasmoid/README.md",
-        "plasmoid/DEPENDENCIES.md",
-      ]) {
+      ];
+      for (const name of documentationFiles) {
         await mkdir(path.dirname(path.join(directory, name)), {
           recursive: true,
         });
@@ -1646,6 +1643,29 @@ exit 0
         path.join(directory, "plasmoid/package"),
         { recursive: true },
       );
+      const plasmoidPackageFiles = await listFiles(
+        path.join(directory, "plasmoid/package"),
+      );
+      const expectedStagedFiles = [
+        "alfc",
+        "frontend/index.html",
+        "alfc.config.json",
+        "install.sh",
+        "uninstall.sh",
+        "run.sh",
+        "alfc.service",
+        "omarchy/install.sh",
+        "omarchy/uninstall.sh",
+        "omarchy/manage.py",
+        "omarchy/module/Widget.qml",
+        "omarchy/module/Backend.qml",
+        ...plasmoidPackageFiles.map((name) => `plasmoid/package/${name}`),
+        "plasmoid/install.sh",
+        "plasmoid/uninstall.sh",
+        "LICENSE",
+        ...documentationFiles,
+        "assets/screenshot.png",
+      ].sort();
       await mkdir(path.join(directory, "tools"), { recursive: true });
       await copyFile(
         path.join(repositoryRoot, "tools/check_docs.py"),
@@ -1867,39 +1887,30 @@ exit 0
         timeout: 10000,
       });
       const releaseStage = path.join(directory, "alfc-v2.0.0-linux-x64");
-      for (const name of [
-        "alfc",
-        "frontend/index.html",
-        "install.sh",
-        "uninstall.sh",
-        "run.sh",
-        "alfc.service",
-        "alfc.config.json",
-        "LICENSE",
-        "plasmoid/package/metadata.json",
-        "plasmoid/package/contents/ui/Protocol.js",
-        "plasmoid/install.sh",
-        "plasmoid/uninstall.sh",
-        "omarchy/install.sh",
-        "omarchy/module/Widget.qml",
-        "common/PROTOCOL.md",
-        "aur/README.md",
-        "assets/screenshot.png",
-        "README.md",
-        "WINDOWS.md",
-      ])
-        expect(await stat(path.join(releaseStage, name))).toBeTruthy();
+      expect(await listFiles(releaseStage)).toEqual(expectedStagedFiles);
       const releaseTar = path.join(directory, "alfc-v2.0.0-linux-x64.tar.gz");
       const plasmoidArchive = path.join(directory, "org.kde.alfc.plasmoid");
       const firstTar = await readFile(releaseTar);
       const firstPlasmoid = await readFile(plasmoidArchive);
+      const tarEntries = stdout
+        .trim()
+        .split("\n")
+        .filter((entry) => entry !== "alfc-v2.0.0-linux-x64/");
+      expect(
+        tarEntries.every((entry) => entry.startsWith("alfc-v2.0.0-linux-x64/")),
+      ).toBe(true);
+      expect(
+        tarEntries
+          .filter((entry) => !entry.endsWith("/"))
+          .map((entry) => entry.slice("alfc-v2.0.0-linux-x64/".length))
+          .sort(),
+      ).toEqual(expectedStagedFiles);
       const { stdout: zipEntries } = await execute("python3", [
         "-c",
         "import sys, zipfile; print('\\n'.join(zipfile.ZipFile(sys.argv[1]).namelist()))",
         plasmoidArchive,
       ]);
-      expect(zipEntries).toContain("metadata.json");
-      expect(zipEntries).toContain("contents/ui/Protocol.js");
+      expect(zipEntries.trim().split("\n")).toEqual(plasmoidPackageFiles);
       await rm(releaseStage, { recursive: true, force: true });
       await rm(releaseTar, { force: true });
       await rm(plasmoidArchive, { force: true });
