@@ -318,9 +318,11 @@ Item {
             tryVerify(function () { return alfcSilentHandshakeProbe.connections > attempt + 1 }, 2000)
             // Watchdog retries must back off exponentially rather than resetting to 100ms.
             verify(backend.reconnectDelay > backend.initialReconnectDelay)
+            const subscriptionsBefore = fixture.subscriptions
             backend.serverUrl = String(server.url)
             tryCompare(backend, "ready", true, 4000)
             compare(backend.reconnectDelay, backend.initialReconnectDelay)
+            tryVerify(function () { return fixture.subscriptions > subscriptionsBefore }, 2000)
             const subscriptions = fixture.subscriptions
             wait(300)
             compare(fixture.subscriptions, subscriptions)
