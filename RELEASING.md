@@ -128,11 +128,15 @@ Do not lowercase the valid camelCase names. The current XML matches the
 The regression checks element and attribute names at every nesting depth,
 independently of indentation.
 
-Local `./build.sh` assembles `dist/alfc/` and `dist/alfc.tar.gz` without including the
-archive inside itself. Run it from any working directory. Local `build.bat`
-assembles `dist\alfc\` and `dist\alfc.zip`; it requires an x64 MSVC developer
-shell and a separately obtained WinSW v2.12.0 x64 wrapper saved as
-`bootstrap/scripts/alfc-service.exe`. Neither script installs a host service.
+Local `./build.sh` assembles the versioned `dist/alfc-v<version>-linux-x64/` tree
+and `dist/alfc-v<version>-linux-x64.tar.gz` without including the archive inside
+itself, validates staged documentation, and creates a deterministic `tar`/`gzip`
+archive using `SOURCE_DATE_EPOCH` (defaulting to the current commit time).
+`ALFC_RELEASE_VERSION` overrides the version derived from `package.json`. Run it
+from any working directory. Local `build.bat` assembles `dist\alfc\` and
+`dist\alfc.zip`; it requires an x64 MSVC developer shell and a separately
+obtained WinSW v2.12.0 x64 wrapper saved as `bootstrap/scripts/alfc-service.exe`.
+Neither script installs a host service.
 
 ## Windows CPU tuning is experimental
 

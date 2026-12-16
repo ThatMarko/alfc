@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   copyFile,
+  cp,
   mkdtemp,
   mkdir,
   readFile,
@@ -1432,14 +1433,57 @@ exit 0
         await mkdir(path.dirname(path.join(directory, name)), {
           recursive: true,
         });
-        await writeFile(
-          path.join(directory, name),
+        if (
           name === "bootstrap/scripts/linux/alfc.service" ||
-            name === "plasmoid/package/contents/ui/Protocol.js"
-            ? await readFile(path.join(repositoryRoot, name), "utf8")
-            : "fixture",
+          name === "plasmoid/package/contents/ui/Protocol.js"
+        ) {
+          await copyFile(
+            path.join(repositoryRoot, name),
+            path.join(directory, name),
+          );
+        } else {
+          await writeFile(path.join(directory, name), "fixture");
+        }
+      }
+      for (const name of [
+        "AGENTS.md",
+        "ARCHITECTURE.md",
+        "CODE_OF_CONDUCT.md",
+        "CONTRIBUTING.md",
+        "LINUX.md",
+        "MAINTENANCE_REVIEW.md",
+        "OMARCHY.md",
+        "OPERATIONS.md",
+        "PORTING_REVIEW.md",
+        "README.md",
+        "RELEASING.md",
+        "ROADMAP.md",
+        "SECURITY.md",
+        "WINDOWS.md",
+        "common/PROTOCOL.md",
+        "common/COMPATIBILITY.md",
+        "aur/README.md",
+        "plasmoid/README.md",
+        "plasmoid/DEPENDENCIES.md",
+      ]) {
+        await mkdir(path.dirname(path.join(directory, name)), {
+          recursive: true,
+        });
+        await copyFile(
+          path.join(repositoryRoot, name),
+          path.join(directory, name),
         );
       }
+      await cp(
+        path.join(repositoryRoot, "plasmoid/package"),
+        path.join(directory, "plasmoid/package"),
+        { recursive: true },
+      );
+      await mkdir(path.join(directory, "tools"), { recursive: true });
+      await copyFile(
+        path.join(repositoryRoot, "tools/check_docs.py"),
+        path.join(directory, "tools/check_docs.py"),
+      );
       await mkdir(commandDir, { recursive: true });
       await writeFile(path.join(commandDir, "bun"), "#!/bin/sh\nexit 0\n", {
         mode: 0o755,
@@ -1449,17 +1493,21 @@ exit 0
         "utf8",
       );
       await writeFile(path.join(directory, "build.sh"), source);
+      const buildEnv = {
+        ...process.env,
+        PATH: commandDir + path.delimiter + process.env.PATH,
+        ALFC_RELEASE_VERSION: "v2.0.0",
+        SOURCE_DATE_EPOCH: "1700000000",
+      };
       await execute("bash", [path.join(directory, "build.sh")], {
         cwd: os.tmpdir(),
-        env: {
-          ...process.env,
-          PATH: commandDir + path.delimiter + process.env.PATH,
-        },
+        env: buildEnv,
       });
-      const { stdout } = await execute("tar", [
-        "-tzf",
-        path.join(directory, "dist/alfc.tar.gz"),
-      ]);
+      const archivePath = path.join(
+        directory,
+        "dist/alfc-v2.0.0-linux-x64.tar.gz",
+      );
+      const { stdout } = await execute("tar", ["-tzf", archivePath]);
       for (const name of [
         "alfc",
         "frontend/index.html",
@@ -1480,16 +1528,32 @@ exit 0
         "common/COMPATIBILITY.md",
         "aur/README.md",
       ])
-        expect(stdout).toContain("alfc/" + name);
-      expect(stdout).not.toContain("alfc.tar.gz");
+        expect(stdout).toContain("alfc-v2.0.0-linux-x64/" + name);
+      expect(stdout).not.toContain(".tar.gz");
+      const firstHash = createHash("sha256")
+        .update(await readFile(archivePath))
+        .digest("hex");
+      await execute("bash", [path.join(directory, "build.sh")], {
+        cwd: os.tmpdir(),
+        env: buildEnv,
+      });
+      const secondHash = createHash("sha256")
+        .update(await readFile(archivePath))
+        .digest("hex");
+      expect(secondHash).toBe(firstHash);
+      const extracted = path.join(directory, "extracted");
+      await mkdir(extracted, { recursive: true });
+      await execute("tar", ["-xzf", archivePath, "-C", extracted]);
       const packageDir = path.join(directory, "pkg");
+      const packageCommand =
+        'source "$1"; pkgdir="$2"; srcdir="$4"; cd "$3"; package';
       await execute("bash", [
         "-c",
-        'source "$1"; pkgdir="$2"; srcdir="$4"; cd "$3"; ln -s "$3/dist/alfc" "alfc-v$pkgver-linux-x64"; package',
+        packageCommand,
         "alfc-package-test",
         path.join(repositoryRoot, "aur/PKGBUILD"),
         packageDir,
-        directory,
+        extracted,
         path.join(repositoryRoot, "aur"),
       ]);
       expect(
@@ -1579,26 +1643,28 @@ exit 0
         "common/PROTOCOL.md",
         "aur/README.md",
         "plasmoid/README.md",
-        "assets/screenshot.png",
       ]) {
         expect(
-          await readFile(
-            path.join(packageDir, "usr/share/doc/alfc-bin", name),
-            "utf8",
-          ),
-        ).toBe("fixture");
+          await readFile(path.join(packageDir, "usr/share/doc/alfc-bin", name)),
+        ).toEqual(await readFile(path.join(repositoryRoot, name)));
       }
-      await rm(path.join(directory, "dist/alfc/alfc.service"));
+      expect(
+        await readFile(
+          path.join(packageDir, "usr/share/doc/alfc-bin/assets/screenshot.png"),
+          "utf8",
+        ),
+      ).toBe("fixture");
+      await rm(path.join(extracted, "alfc-v2.0.0-linux-x64/alfc.service"));
       const incompletePackageDir = path.join(directory, "incomplete-pkg");
       await expect(
         execute("bash", [
           "-e",
           "-c",
-          'source "$1"; pkgdir="$2"; srcdir="$4"; cd "$3"; package',
+          packageCommand,
           "alfc-package-test",
           path.join(repositoryRoot, "aur/PKGBUILD"),
           incompletePackageDir,
-          directory,
+          extracted,
           path.join(repositoryRoot, "aur"),
         ]),
       ).rejects.toMatchObject({ code: 1 });
