@@ -152,10 +152,11 @@ async function initNativeServices(shouldStop = () => false) {
 
   if (typeof acpiModule.isAvailable === "function") {
     try {
-      state.isFanControlAvailable = await acpiModule.isAvailable();
-      backendAvailable = state.isFanControlAvailable;
+      const available = await acpiModule.isAvailable();
       if (shouldStop()) return;
-      if (!state.isFanControlAvailable) {
+      state.isFanControlAvailable = available;
+      backendAvailable = available;
+      if (!available) {
         console.warn("[Native] Fan control backend is not available.");
       }
     } catch (e) {

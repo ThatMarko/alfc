@@ -5,6 +5,7 @@ describe("linux RAPL CPUOC adapter", () => {
   let kernelClamps = false;
   let rollbackClamps = false;
   let unreadablePaths: Set<string>;
+  let readOnlyPaths: Set<string>;
   let afterWrite: (() => void) | undefined;
   const root = "/sys/devices/virtual/powercap/intel-rapl/intel-rapl:0";
 
@@ -16,6 +17,7 @@ describe("linux RAPL CPUOC adapter", () => {
     kernelClamps = false;
     rollbackClamps = false;
     unreadablePaths = new Set();
+    readOnlyPaths = new Set();
     afterWrite = undefined;
     values = new Map([
       [`${root}/enabled`, "1"],
@@ -30,13 +32,18 @@ describe("linux RAPL CPUOC adapter", () => {
       ...originalBun,
       file: vi.fn((path: string) => ({
         exists: () => Promise.resolve(values.has(path)),
-        text: () =>
-          unreadablePaths.has(path)
-            ? Promise.reject(new Error("Permission denied"))
-            : Promise.resolve(values.get(path) ?? ""),
+        text: () => {
+          if (!values.has(path))
+            return Promise.reject(new Error(`ENOENT: ${path}`));
+          if (unreadablePaths.has(path))
+            return Promise.reject(new Error("Permission denied"));
+          return Promise.resolve(values.get(path) ?? "");
+        },
       })),
       write: vi.fn((path: string, data: string) => {
         writes.push({ path, data });
+        if (readOnlyPaths.has(path))
+          return Promise.reject(new Error("Permission denied"));
         if (failSecondWrite && writes.length === 2)
           return Promise.reject(new Error("Permission denied"));
         values.set(
@@ -175,6 +182,23 @@ describe("linux RAPL CPUOC adapter", () => {
       "previous power limits restored",
     );
     expect(values.get(`${root}/constraint_0_power_limit_uw`)).toBe("45000000");
+  });
+
+  it("treats a verified rollback as restored when a no-op restore write is rejected", async () => {
+    const cpuoc = await import("./cpuoc");
+    readOnlyPaths.add(`${root}/constraint_1_power_limit_uw`);
+    const firstFailure = await cpuoc.tune(37, 106).then(
+      () => null,
+      (error: unknown) => error as Error & { restartRequired?: boolean },
+    );
+    expect(firstFailure?.restartRequired).toBe(false);
+    expect(firstFailure?.message).toContain("previous power limits restored");
+    await expect(cpuoc.tune(37, 106)).rejects.toThrow(
+      "previous power limits restored",
+    );
+    expect(values.get(`${root}/constraint_0_power_limit_uw`)).toBe("45000000");
+    expect(values.get(`${root}/constraint_1_power_limit_uw`)).toBe("95000000");
+    expect(writes).toHaveLength(8);
   });
 
   it("requires restart and prevents further writes after an unverifiable rollback", async () => {

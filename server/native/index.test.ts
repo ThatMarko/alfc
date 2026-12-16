@@ -316,8 +316,10 @@ describe.each(platforms)("native services on %s", (platform) => {
     stopped = true;
     release();
     await startup;
+    const { state } = await import("../state/index");
     expect(fan.fanControl).not.toHaveBeenCalled();
     expect(cpuoc.tuneInit).not.toHaveBeenCalled();
+    expect(state.isFanControlAvailable).toBe(false);
     expect(transportState.operations).toEqual([]);
   });
 

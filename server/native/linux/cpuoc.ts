@@ -90,7 +90,16 @@ export async function tuneInit() {
 async function requireEnabled(path: string) {
   // Intel package zones expose enabled independently of their limit values.
   // Writing power_limit_uw does not enable PL1 enforcement in the driver.
-  const value = (await Bun.file(path).text()).trim();
+  let raw: string;
+  try {
+    raw = await Bun.file(path).text();
+  } catch (error) {
+    throw new RaplEnabledStateError(
+      `Invalid Intel RAPL enabled state at ${path}: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
+    );
+  }
+  const value = raw.trim();
   if (value === "0") {
     throw new RaplEnabledStateError(
       "Intel RAPL package power limiting is disabled",
@@ -138,34 +147,40 @@ export async function tune(pl1: number, pl2: number) {
     await requireEnabled(limits.enabled);
   } catch (error) {
     const errors: unknown[] = [error];
+    const rollbackWriteErrors: unknown[] = [];
     for (const [index, path] of paths.entries()) {
       try {
         await Bun.write(path, previous[index] ?? "");
       } catch (restoreError) {
-        errors.push(restoreError);
+        rollbackWriteErrors.push(restoreError);
       }
     }
+    let rollbackVerified = false;
     try {
       const restored = await Promise.all(paths.map(readLimit));
-      if (restored.some((value, index) => value !== previous[index])) {
+      const valuesRestored = restored.every(
+        (value, index) => value === previous[index],
+      );
+      if (!valuesRestored) {
         errors.push(
           new Error("The kernel did not restore the previous CPU power limits"),
         );
       }
       await requireEnabled(limits.enabled);
+      rollbackVerified = valuesRestored;
     } catch (restoreError) {
       errors.push(restoreError);
     }
     const failure = Object.assign(
       new AggregateError(
-        errors,
-        errors.length > 1
-          ? "CPU tuning failed and previous power limits could not be fully restored"
-          : "CPU tuning failed; previous power limits restored",
+        [...errors, ...rollbackWriteErrors],
+        rollbackVerified
+          ? "CPU tuning failed; previous power limits restored"
+          : "CPU tuning failed and previous power limits could not be fully restored",
       ),
-      { restartRequired: errors.length > 1 },
+      { restartRequired: !rollbackVerified },
     );
-    if (failure.restartRequired) poisonedError = failure;
+    if (!rollbackVerified) poisonedError = failure;
     throw failure;
   }
 }
