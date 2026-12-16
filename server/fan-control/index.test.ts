@@ -588,6 +588,72 @@ describe("fan-control", () => {
     warning.mockRestore();
   });
 
+  it("discards an expired queued manual write before it reaches hardware", async () => {
+    const warning = vi
+      .spyOn(console, "warn")
+      .mockImplementation(() => undefined);
+    let releaseFirst: (() => void) | undefined;
+    mockedSetCall.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseFirst = resolve;
+        }),
+    );
+
+    const first = applyFixedFan(60);
+    const firstRejection = expect(first).rejects.toThrow(
+      "Manual fan write timed out",
+    );
+    await vi.advanceTimersByTimeAsync(MANUAL_WRITE_WAIT);
+    await firstRejection;
+
+    const second = applyFixedFan(80);
+    const secondRejection = expect(second).rejects.toThrow(
+      "Manual fan write timed out",
+    );
+    await vi.advanceTimersByTimeAsync(MANUAL_WRITE_WAIT);
+    await secondRejection;
+
+    releaseFirst?.();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mockedSetCall.mock.calls).toEqual([
+      ["0x6b", "SetFixedFanSpeed", { Data: fanPercentToSpeed(60) }],
+      ["0x47", "SetGPUFanDuty", { Data: fanPercentToSpeed(60) }],
+    ]);
+    warning.mockRestore();
+  });
+
+  it("bounds unresolved manual fan writes beyond the response timeout", async () => {
+    const warning = vi
+      .spyOn(console, "warn")
+      .mockImplementation(() => undefined);
+    let releaseFirst: (() => void) | undefined;
+    mockedSetCall.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseFirst = resolve;
+        }),
+    );
+
+    const first = applyFixedFan(60);
+    const second = applyFixedFan(80);
+    await expect(applyFixedFan(90)).rejects.toThrow(
+      "A previous fan write is still unconfirmed",
+    );
+    const firstRejection = expect(first).rejects.toThrow(
+      "Manual fan write timed out",
+    );
+    const secondRejection = expect(second).rejects.toThrow(
+      "Manual fan write timed out",
+    );
+    await vi.advanceTimersByTimeAsync(MANUAL_WRITE_WAIT);
+    await firstRejection;
+    await secondRejection;
+    releaseFirst?.();
+    await vi.advanceTimersByTimeAsync(0);
+    warning.mockRestore();
+  });
+
   it("a manual write supersedes a cycle write in flight", async () => {
     await fanControl();
     await vi.advanceTimersByTimeAsync(2 * CYCLE_DURATION); // healthy cycle

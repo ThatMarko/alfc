@@ -20,6 +20,7 @@ import {
 import { getCall, setCall, tune } from "../native/index";
 import { persistState, state } from "../state/index";
 import { applyFixedFan } from "../fan-control/index";
+import { isFanWriteError } from "../fan-control/errors";
 
 type Publisher = Pick<Server<unknown>, "publish">;
 let servers: readonly Publisher[] = [];
@@ -635,6 +636,10 @@ async function handleMessage(
         "",
       );
       sendError(ws, payload, `RESTART_REQUIRED: ${detail}`);
+      return;
+    }
+    if (isFanWriteError(error)) {
+      sendError(ws, payload, `INTERNAL_ERROR: ${error.message}`);
       return;
     }
     sendError(ws, payload, "INTERNAL_ERROR: An unexpected error occurred");

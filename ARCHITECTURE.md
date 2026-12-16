@@ -351,7 +351,11 @@ flowchart TD
 - Fixed mode applies the configured percentage. Saving a fixed percentage while
   in automatic mode stores it without switching modes.
 - A manual fan command resets the ramp history, including a quick
-  fixed-to-automatic switch between samples.
+  fixed-to-automatic switch between samples. A manual write that times out
+  leaves output unconfirmed (`appliedSpeed: null`); an expired write still
+  queued behind a stalled native call is discarded before reaching hardware,
+  and at most two manual writes may remain unresolved while recovery telemetry
+  keeps running.
 - Every five minutes the controller reasserts its manual fan mode, so firmware
   that silently reverts is brought back under control.
 

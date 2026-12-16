@@ -2,6 +2,7 @@ import type { FanTable } from "../../common/types";
 import { getCall, setCall } from "../native/index";
 import { state } from "../state/index";
 import { publishActivity } from "../websocket/index";
+import { FanWriteBusyError, FanWriteTimeoutError } from "./errors";
 
 export const WAIT_RAMP_DOWN_CYCLES = 30;
 export const WAIT_RAMP_UP_CYCLES = 1;
@@ -26,6 +27,7 @@ const EMERGENCY_FAN_PERCENT = 100;
 // whose fastest entry is far below this; the emergency path floors it.
 const MIN_EMERGENCY_FAN_PERCENT = 80;
 export const MANUAL_WRITE_WAIT = 5_000;
+export const MAX_OUTSTANDING_MANUAL_WRITES = 2;
 const INTERNAL_WRITE_WAIT = 1_000;
 const RESTORE_WRITE_WAIT = 4_000;
 
@@ -44,6 +46,8 @@ let fanWriteQueue: Promise<void> = Promise.resolve();
 let appliedFanPercentage: number | null = null;
 let manualWriteVersion = 0;
 let pendingManualWrites = 0;
+let outstandingManualWrites = 0;
+type ManualWriteToken = { expired: boolean };
 let requiresBiosRestore = false;
 // Track critical thermal latch and active sensor failure independently so a
 // recovery write or mode change never clears an active safety floor.
@@ -163,22 +167,28 @@ function withDeadline<T>(
 function waitForManualWrite(
   write: Promise<boolean>,
   percent: number,
+  token: ManualWriteToken,
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     let finished = false;
     const timer = setTimeout(() => {
       finished = true;
+      token.expired = true;
       appliedFanPercentage = null;
       console.warn(
         `[FanControl] Manual fan write to ${percent}% timed out; output unconfirmed.`,
       );
-      reject(new Error("Manual fan write timed out; output unconfirmed"));
+      reject(new FanWriteTimeoutError());
     }, MANUAL_WRITE_WAIT);
     write.then(
-      () => {
+      (applied) => {
         if (finished) return;
         finished = true;
         clearTimeout(timer);
+        if (!applied) {
+          reject(new FanWriteTimeoutError());
+          return;
+        }
         resolve();
       },
       (error: unknown) => {
@@ -201,10 +211,24 @@ export async function applyFixedFan(percent: number) {
   if (!Number.isFinite(percent) || percent < 0 || percent > 100) {
     throw new Error("Fan percentage must be from 0 to 100");
   }
+  if (outstandingManualWrites >= MAX_OUTSTANDING_MANUAL_WRITES) {
+    throw new FanWriteBusyError();
+  }
   manualWriteVersion++;
   pendingManualWrites++;
+  outstandingManualWrites++;
+  const token: ManualWriteToken = { expired: false };
+  const write = writeFanPercentage(percent, undefined, token);
+  write.then(
+    () => {
+      outstandingManualWrites--;
+    },
+    () => {
+      outstandingManualWrites--;
+    },
+  );
   try {
-    await waitForManualWrite(writeFanPercentage(percent), percent);
+    await waitForManualWrite(write, percent, token);
   } finally {
     pendingManualWrites--;
   }
@@ -227,8 +251,10 @@ function effectiveFanPercent(requested: number): number {
 function writeFanPercentage(
   percent: number,
   expectedVersion?: number,
+  manualToken?: ManualWriteToken,
 ): Promise<boolean> {
   return enqueueFanWrite(async () => {
+    if (manualToken?.expired) return false;
     if (
       expectedVersion !== undefined &&
       (expectedVersion !== manualWriteVersion || pendingManualWrites > 0)
@@ -243,6 +269,10 @@ function writeFanPercentage(
     }
     try {
       await applyFixedFanSpeed(fanPercentToSpeed(effectivePercent));
+      if (manualToken?.expired) {
+        appliedFanPercentage = null;
+        return false;
+      }
       appliedFanPercentage = effectivePercent;
       return true;
     } catch (error) {

@@ -6,6 +6,7 @@ import type {
 } from "../../common/types";
 import { MessageToClientKind, MessageToServerKind } from "../../common/types";
 import { applyFixedFan, fanControl } from "../fan-control/index";
+import { FanWriteBusyError, FanWriteTimeoutError } from "../fan-control/errors";
 import { getCall, setCall, tune } from "../native/index";
 import { persistState, state } from "../state/index";
 import {
@@ -1165,6 +1166,50 @@ describe("websocket contract", () => {
       methodId: "enable-fixed-speed-failed",
       methodName: "SetDoFixedSpeed",
       data: "INTERNAL_ERROR: An unexpected error occurred",
+    });
+  });
+
+  it("preserves the specific unconfirmed response when a manual fan write times out", async () => {
+    const ws = createSocket();
+    state.doFixedSpeed = true;
+    mockedApplyFixedFan.mockRejectedValueOnce(new FanWriteTimeoutError());
+
+    await dispatchMessage(ws, {
+      kind: MessageToServerKind.FixedPercentage,
+      methodId: "fixed-timeout",
+      methodName: "SetFixedPercentage",
+      data: 70,
+    });
+
+    expect(state.fixedPercentage).toBe(DEFAULT_STATE.fixedPercentage);
+    expect(mockedPersistState).not.toHaveBeenCalled();
+    expect(server.publish).not.toHaveBeenCalled();
+    expect(getLastSentJson(ws)).toEqual({
+      kind: MessageToClientKind.Error,
+      methodId: "fixed-timeout",
+      methodName: "SetFixedPercentage",
+      data: "INTERNAL_ERROR: Manual fan write timed out; output is unconfirmed and the hardware write may still complete",
+    });
+  });
+
+  it("preserves the specific busy response when a previous manual fan write is unconfirmed", async () => {
+    const ws = createSocket();
+    mockedApplyFixedFan.mockRejectedValueOnce(new FanWriteBusyError());
+
+    await dispatchMessage(ws, {
+      kind: MessageToServerKind.DoFixedSpeed,
+      methodId: "fixed-busy",
+      methodName: "SetDoFixedSpeed",
+      data: true,
+    });
+
+    expect(state.doFixedSpeed).toBe(DEFAULT_STATE.doFixedSpeed);
+    expect(mockedPersistState).not.toHaveBeenCalled();
+    expect(getLastSentJson(ws)).toEqual({
+      kind: MessageToClientKind.Error,
+      methodId: "fixed-busy",
+      methodName: "SetDoFixedSpeed",
+      data: "INTERNAL_ERROR: A previous fan write is still unconfirmed; wait for it to complete before trying again",
     });
   });
 

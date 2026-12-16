@@ -334,21 +334,21 @@ client behavior.
 | `error`              | String `CODE: detail`                                                 | The correlated request failed or was rejected.                               |
 | `fancontrolactivity` | `FanControlActivity`                                                  | Telemetry for subscribed connections, including fixed mode.                  |
 
-| Error code            | Trigger                                                                                                                    |
-| --------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `INVALID_JSON`        | The message is invalid UTF-8 binary input or cannot be parsed as JSON.                                                     |
-| `UNKNOWN_KIND`        | Missing or unsupported operation kind.                                                                                     |
-| `MISSING_DATA`        | A required `data` value is absent or `null`.                                                                               |
-| `INVALID_PAYLOAD`     | Wrong shape, invalid curve/signature, opcode/name mismatch, or invalid GPU-boost value.                                    |
-| `INVALID_RANGE`       | Invalid fixed percentage, malformed `tune` payload, or out-of-range/invalid CPU watt limits (PL1/PL2 bounds and ordering). |
-| `UNSUPPORTED_FEATURE` | The relevant capability is explicitly unavailable.                                                                         |
-| `ACPI_ERROR`          | A native `get` returns a non-finite numeric result, including Linux read failure.                                          |
-| `MANAGED_FAN_CONTROL` | A raw setter attempts to bypass managed fan control.                                                                       |
-| `BUSY`                | The shared 64-request capacity or the per-connection 4-pending-request limit has been reached.                             |
-| `SHUTTING_DOWN`       | New or queued work is rejected during shutdown.                                                                            |
-| `PERSISTENCE_ERROR`   | The configuration is active but its file save failed.                                                                      |
-| `RESTART_REQUIRED`    | A native channel failed permanently and cannot safely accept another call.                                                 |
-| `INTERNAL_ERROR`      | Other thrown native/handler failures; new configuration was not committed.                                                 |
+| Error code            | Trigger                                                                                                                                                                     |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `INVALID_JSON`        | The message is invalid UTF-8 binary input or cannot be parsed as JSON.                                                                                                      |
+| `UNKNOWN_KIND`        | Missing or unsupported operation kind.                                                                                                                                      |
+| `MISSING_DATA`        | A required `data` value is absent or `null`.                                                                                                                                |
+| `INVALID_PAYLOAD`     | Wrong shape, invalid curve/signature, opcode/name mismatch, or invalid GPU-boost value.                                                                                     |
+| `INVALID_RANGE`       | Invalid fixed percentage, malformed `tune` payload, or out-of-range/invalid CPU watt limits (PL1/PL2 bounds and ordering).                                                  |
+| `UNSUPPORTED_FEATURE` | The relevant capability is explicitly unavailable.                                                                                                                          |
+| `ACPI_ERROR`          | A native `get` returns a non-finite numeric result, including Linux read failure.                                                                                           |
+| `MANAGED_FAN_CONTROL` | A raw setter attempts to bypass managed fan control.                                                                                                                        |
+| `BUSY`                | The shared 64-request capacity or the per-connection 4-pending-request limit has been reached.                                                                              |
+| `SHUTTING_DOWN`       | New or queued work is rejected during shutdown.                                                                                                                             |
+| `PERSISTENCE_ERROR`   | The configuration is active but its file save failed.                                                                                                                       |
+| `RESTART_REQUIRED`    | A native channel failed permanently and cannot safely accept another call.                                                                                                  |
+| `INTERNAL_ERROR`      | Other thrown native/handler failures, including timed native operations; new configuration was not committed. Manual fan-write timeouts preserve a safe unconfirmed detail. |
 
 For example:
 
@@ -377,11 +377,11 @@ The client's 60-second request timeout is not the only deadline. The server
 bounds individual native operations so a stuck call cannot hold the shared
 queue indefinitely:
 
-| Operation                                                                                   | Server wait                     | Result on timeout                                                                                                                                                                              |
-| ------------------------------------------------------------------------------------------- | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Raw `get`, `set`, and `tune` native calls                                                   | 6 seconds (`RAW_CALL_WAIT_MS`)  | Logs a timeout warning, rejects the handler, and returns `INTERNAL_ERROR` unless a permanent channel failure maps to `RESTART_REQUIRED`; the timed-out handler commits no configuration state. |
-| Manual fixed-percentage fan write (`fixedpercentage` in fixed mode or `dofixedspeed: true`) | 5 seconds (`MANUAL_WRITE_WAIT`) | Marks output unconfirmed (`appliedSpeed: null`) and returns `INTERNAL_ERROR`; the requested state value is not committed.                                                                      |
-| Internal automatic/fixed cycle fan writes                                                   | 1 second                        | Marks the cycle output unconfirmed and continues later cycles; this deadline produces no direct request error.                                                                                 |
+| Operation                                                                                   | Server wait                     | Result on timeout                                                                                                                                                                                                      |
+| ------------------------------------------------------------------------------------------- | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Raw `get`, `set`, and `tune` native calls                                                   | 6 seconds (`RAW_CALL_WAIT_MS`)  | Logs a timeout warning, rejects the handler, and returns `INTERNAL_ERROR` unless a permanent channel failure maps to `RESTART_REQUIRED`; the timed-out handler commits no configuration state.                         |
+| Manual fixed-percentage fan write (`fixedpercentage` in fixed mode or `dofixedspeed: true`) | 5 seconds (`MANUAL_WRITE_WAIT`) | Marks output unconfirmed (`appliedSpeed: null`) and returns `INTERNAL_ERROR: Manual fan write timed out; output is unconfirmed and the hardware write may still complete`; the requested state value is not committed. |
+| Internal automatic/fixed cycle fan writes                                                   | 1 second                        | Marks the cycle output unconfirmed and continues later cycles; this deadline produces no direct request error.                                                                                                         |
 
 A timeout rejects only the server's wait; it cannot cancel an operation already
 executing in firmware, kernel ACPI, or a native driver. A timed-out write may
@@ -389,7 +389,12 @@ still complete later, and a later queued call may wait behind it in the native
 queue. Clients must treat the result as unconfirmed, must not assume rollback,
 and must not replay the write after reconnecting. State changes only after the
 native operation reports success; a timeout therefore leaves the previous
-configuration active and reports `INTERNAL_ERROR` (or `RESTART_REQUIRED`).
+configuration active and reports `INTERNAL_ERROR` (or `RESTART_REQUIRED`). An
+expired manual write still queued behind a stalled native call is discarded
+before it reaches hardware. At most two manual writes may remain unresolved at
+once; further manual requests fail fast with `INTERNAL_ERROR: A previous fan
+write is still unconfirmed; wait for it to complete before trying again` while
+recovery telemetry and control cycles continue.
 
 [Back to top](#contents)
 
