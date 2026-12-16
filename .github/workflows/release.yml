@@ -159,9 +159,8 @@ jobs:
           # Also create standalone .plasmoid for KDE Store
           STAGE_DIR="$(mktemp -d)"
           cp -r plasmoid/package/. "${STAGE_DIR}/"
-          find "${STAGE_DIR}" -exec touch -h -d "@${SOURCE_DATE_EPOCH}" {} +
           PLASMOID_ARCHIVE="${PWD}/org.kde.alfc.plasmoid"
-          (cd "${STAGE_DIR}" && zip -X -q -r "${PLASMOID_ARCHIVE}" .)
+          SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH}" bun tools/zip-release.ts "${STAGE_DIR}" "${PLASMOID_ARCHIVE}"
           rm -rf "${STAGE_DIR}"
 
       - name: Upload Linux artifacts
@@ -311,8 +310,7 @@ jobs:
           set -euo pipefail
           VERSION="$ALFC_RELEASE_VERSION"
           SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git log -1 --pretty=%ct 2>/dev/null || echo 0)}"
-          find "alfc-${VERSION}-windows-x64" -exec touch -h -d "@${SOURCE_DATE_EPOCH}" {} +
-          7z a -tzip "alfc-${VERSION}-windows-x64.zip" "alfc-${VERSION}-windows-x64"
+          SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH" bun tools/zip-release.ts "alfc-${VERSION}-windows-x64" "alfc-${VERSION}-windows-x64.zip" --root "alfc-${VERSION}-windows-x64"
 
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

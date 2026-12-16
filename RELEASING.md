@@ -133,10 +133,13 @@ and `dist/alfc-v<version>-linux-x64.tar.gz` without including the archive inside
 itself, validates staged documentation, and creates a deterministic `tar`/`gzip`
 archive using `SOURCE_DATE_EPOCH` (defaulting to the current commit time).
 `ALFC_RELEASE_VERSION` overrides the version derived from `package.json`. Run it
-from any working directory. Local `build.bat` assembles `dist\alfc\` and
-`dist\alfc.zip`; it requires an x64 MSVC developer shell and a separately
-obtained WinSW v2.12.0 x64 wrapper saved as `bootstrap/scripts/alfc-service.exe`.
-Neither script installs a host service.
+from any working directory. Local `build.bat` assembles `dist\alfc\` and a
+deterministic `dist\alfc.zip` through the shared `tools/zip-release.ts` writer
+and `SOURCE_DATE_EPOCH`; release `.plasmoid` and Windows zips use the same writer
+so member order, permissions and timestamps are fixed. `build.bat` requires an
+x64 MSVC developer shell and a separately obtained WinSW v2.12.0 x64 wrapper
+saved as `bootstrap/scripts/alfc-service.exe`. Neither script installs a host
+service.
 
 ## Windows CPU tuning is experimental
 

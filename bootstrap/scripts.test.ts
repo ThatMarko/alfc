@@ -5,6 +5,7 @@ import {
   cp,
   mkdtemp,
   mkdir,
+  readdir,
   readFile,
   readlink,
   rename,
@@ -19,6 +20,88 @@ import { promisify } from "node:util";
 
 const execute = promisify(execFile);
 const repositoryRoot = path.resolve(import.meta.dirname, "..");
+
+function extractStepScript(workflow: string, stepName: string): string {
+  const lines = workflow.split(/\r?\n/);
+  const escaped = stepName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const start = lines.findIndex((line) =>
+    new RegExp(`^\\s*- name: ${escaped}\\s*$`).test(line),
+  );
+  if (start < 0) throw new Error(`Missing workflow step: ${stepName}`);
+  const stepIndent = lines[start]?.match(/^(\s*)/)?.[1]?.length ?? 0;
+  let runIndex = -1;
+  for (let index = start + 1; index < lines.length; index += 1) {
+    const line = lines[index] ?? "";
+    const indent = line.match(/^(\s*)/)?.[1]?.length ?? 0;
+    if (line.trim() !== "" && indent <= stepIndent) break;
+    if (/^\s*run: \|\s*$/.test(line)) {
+      runIndex = index;
+      break;
+    }
+    const inline = line.match(/^\s*run:\s+(.+)$/);
+    if (inline) return inline[1]?.trim() ?? "";
+  }
+  if (runIndex < 0) {
+    throw new Error(`Missing block run script for step: ${stepName}`);
+  }
+  const runIndent = lines[runIndex]?.match(/^(\s*)/)?.[1]?.length ?? 0;
+  const block: string[] = [];
+  for (let index = runIndex + 1; index < lines.length; index += 1) {
+    const line = lines[index] ?? "";
+    if (line.trim() === "") {
+      block.push("");
+      continue;
+    }
+    const indent = line.match(/^(\s*)/)?.[1]?.length ?? 0;
+    if (indent <= runIndent) break;
+    block.push(line);
+  }
+  while (block.at(-1) === "") block.pop();
+  const nonEmpty = block.filter((line) => line.trim() !== "");
+  const minIndent =
+    nonEmpty.length === 0
+      ? 0
+      : Math.min(
+          ...nonEmpty.map((line) => line.match(/^(\s*)/)?.[1]?.length ?? 0),
+        );
+  return block
+    .map((line) => line.slice(Math.min(minIndent, line.length)))
+    .join("\n");
+}
+
+async function listFiles(directory: string, prefix = ""): Promise<string[]> {
+  const entries = await readdir(directory, { withFileTypes: true });
+  const files: string[] = [];
+  for (const entry of entries) {
+    const relativePath = prefix === "" ? entry.name : `${prefix}/${entry.name}`;
+    if (entry.isDirectory()) {
+      files.push(
+        ...(await listFiles(path.join(directory, entry.name), relativePath)),
+      );
+    } else {
+      files.push(relativePath);
+    }
+  }
+  return files.sort();
+}
+
+describe("Deterministic release archives", () => {
+  it("uses the shared deterministic zip writer in build.bat", async () => {
+    const source = await readFile(
+      path.join(repositoryRoot, "build.bat"),
+      "utf8",
+    );
+    expect(source).not.toContain("Compress-Archive");
+    expect(source).toContain("--pretty=%%ct");
+    expect(source).toContain('set "SOURCE_DATE_EPOCH=%%E"');
+    expect(source).toContain(
+      "call bun tools\\zip-release.ts dist\\alfc dist\\alfc.zip --root alfc || exit /b 1",
+    );
+    await expect(
+      stat(path.join(repositoryRoot, "tools/zip-release.ts")),
+    ).resolves.toBeTruthy();
+  });
+});
 
 describe("Windows service wrapper configuration", () => {
   it("includes the pinned WinSW copyright notice in both Windows builders", async () => {
@@ -1325,8 +1408,22 @@ exit 0
       },
     );
 
-    it("stages the Windows wrapper with its exact notice in the release workflow", async () => {
+    it("stages the complete Windows release, validates docs, and creates a deterministic zip", async () => {
       directory = await mkdtemp(path.join(os.tmpdir(), "alfc-windows-stage-"));
+      const documentationFiles = [
+        ...(await readdir(repositoryRoot))
+          .filter((name) => name.endsWith(".md"))
+          .sort(),
+        ...(await readdir(path.join(repositoryRoot, "common")))
+          .filter((name) => name.endsWith(".md"))
+          .sort()
+          .map((name) => `common/${name}`),
+        ...(await readdir(path.join(repositoryRoot, "plasmoid")))
+          .filter((name) => name.endsWith(".md"))
+          .sort()
+          .map((name) => `plasmoid/${name}`),
+        "aur/README.md",
+      ];
       const fixtureFiles = [
         "server/dist/alfc.exe",
         "server/native/windows/wmidll/WmiDll.dll",
@@ -1339,15 +1436,6 @@ exit 0
         "bootstrap/scripts/uninstall.bat",
         "bootstrap/scripts/run.bat",
         "bootstrap/scripts/alfc-service.xml",
-        "README.md",
-        "common/PROTOCOL.md",
-        "plasmoid/README.md",
-        "plasmoid/package/contents/ui/Protocol.js",
-        "omarchy/install.sh",
-        "omarchy/uninstall.sh",
-        "omarchy/manage.py",
-        "omarchy/module/Widget.qml",
-        "aur/README.md",
         "assets/screenshot.png",
       ];
       for (const name of fixtureFiles) {
@@ -1355,28 +1443,65 @@ exit 0
         await mkdir(path.dirname(target), { recursive: true });
         await writeFile(target, name);
       }
-      await copyFile(
-        path.join(repositoryRoot, "LICENSE"),
-        path.join(directory, "LICENSE"),
-      );
-      await copyFile(
-        path.join(import.meta.dirname, "WinSW-LICENSE.txt"),
-        path.join(directory, "bootstrap/WinSW-LICENSE.txt"),
+      for (const name of [
+        ...documentationFiles,
+        "LICENSE",
+        "bootstrap/WinSW-LICENSE.txt",
+        "plasmoid/package/contents/ui/Protocol.js",
+        "omarchy/install.sh",
+        "omarchy/uninstall.sh",
+        "omarchy/manage.py",
+        "tools/check_docs.py",
+        "tools/zip-release.ts",
+      ]) {
+        const target = path.join(directory, name);
+        await mkdir(path.dirname(target), { recursive: true });
+        await copyFile(path.join(repositoryRoot, name), target);
+      }
+      await cp(
+        path.join(repositoryRoot, "omarchy/module"),
+        path.join(directory, "omarchy/module"),
+        { recursive: true },
       );
       const workflow = await readFile(
         path.join(repositoryRoot, ".github/workflows/release.yml"),
         "utf8",
       );
-      const assembly = workflow.match(
-        / {6}- name: Assemble Windows release\n[\s\S]*? {8}run: \|\n([\s\S]*?)(?=\n {6}- name:)/,
-      )?.[1];
-      expect(assembly).toBeDefined();
-      await execute("bash", ["-c", assembly!.replace(/^ {10}/gm, "")], {
+      const assembly = extractStepScript(workflow, "Assemble Windows release");
+      await execute("bash", ["-c", assembly], {
         cwd: directory,
-        env: { ...process.env, ALFC_RELEASE_VERSION: "v2.0.0" },
+        env: {
+          ...process.env,
+          ALFC_RELEASE_VERSION: "v2.0.0",
+          SOURCE_DATE_EPOCH: "1700000000",
+        },
         timeout: 5000,
       });
       const stage = path.join(directory, "alfc-v2.0.0-windows-x64");
+      const expectedFiles = [
+        "alfc.exe",
+        "WmiDll.dll",
+        "frontend/index.html",
+        "alfc.config.json",
+        "install.bat",
+        "uninstall.bat",
+        "run.bat",
+        "alfc-service.exe",
+        "WinSW-LICENSE.txt",
+        "alfc-service.xml",
+        "LICENSE",
+        ...documentationFiles,
+        "plasmoid/package/contents/ui/Protocol.js",
+        "omarchy/install.sh",
+        "omarchy/uninstall.sh",
+        "omarchy/manage.py",
+        "omarchy/module/Widget.qml",
+        "omarchy/module/Backend.qml",
+        "assets/screenshot.png",
+      ];
+      expect(await listFiles(stage)).toEqual(
+        [...new Set(expectedFiles)].sort(),
+      );
       expect(await readFile(path.join(stage, "alfc-service.exe"), "utf8")).toBe(
         "WinSW-x64.exe",
       );
@@ -1395,9 +1520,48 @@ exit 0
       expect(await readFile(path.join(stage, "LICENSE"))).toEqual(
         await readFile(path.join(repositoryRoot, "LICENSE")),
       );
-      expect(workflow).toContain(
+      expect(
+        extractStepScript(
+          workflow,
+          "Validate staged Windows documentation links and anchors",
+        ),
+      ).toContain(
         'python tools/check_docs.py "alfc-${ALFC_RELEASE_VERSION}-windows-x64"',
       );
+      const { stdout: docsResult } = await execute("python3", [
+        path.join(repositoryRoot, "tools/check_docs.py"),
+        stage,
+      ]);
+      expect(docsResult).toContain("0 failures");
+      const createZip = extractStepScript(workflow, "Create zip");
+      const zipEnv = {
+        ...process.env,
+        ALFC_RELEASE_VERSION: "v2.0.0",
+        SOURCE_DATE_EPOCH: "1700000000",
+      };
+      await execute("bash", ["-c", createZip], {
+        cwd: directory,
+        env: zipEnv,
+        timeout: 5000,
+      });
+      const archivePath = path.join(directory, "alfc-v2.0.0-windows-x64.zip");
+      const firstArchive = await readFile(archivePath);
+      const { stdout: zipEntries } = await execute("python3", [
+        "-c",
+        "import sys, zipfile; print('\\n'.join(zipfile.ZipFile(sys.argv[1]).namelist()))",
+        archivePath,
+      ]);
+      expect(zipEntries.trim().split("\n")).toEqual(
+        [...new Set(expectedFiles)]
+          .sort()
+          .map((name) => `alfc-v2.0.0-windows-x64/${name}`),
+      );
+      await execute("bash", ["-c", createZip], {
+        cwd: directory,
+        env: zipEnv,
+        timeout: 5000,
+      });
+      expect(await readFile(archivePath)).toEqual(firstArchive);
     });
 
     it("packages outside the archive input and includes service, UI, widget, and documentation", async () => {
@@ -1486,6 +1650,10 @@ exit 0
       await copyFile(
         path.join(repositoryRoot, "tools/check_docs.py"),
         path.join(directory, "tools/check_docs.py"),
+      );
+      await copyFile(
+        path.join(repositoryRoot, "tools/zip-release.ts"),
+        path.join(directory, "tools/zip-release.ts"),
       );
       await mkdir(commandDir, { recursive: true });
       await writeFile(path.join(commandDir, "bun"), "#!/bin/sh\nexit 0\n", {
@@ -1684,13 +1852,17 @@ exit 0
         path.join(repositoryRoot, ".github/workflows/release.yml"),
         "utf8",
       );
-      const linuxAssembly = workflow.match(
-        / {6}- name: Assemble Linux release\n[\s\S]*? {8}run: \|\n([\s\S]*?)(?=\n {6}- name:)/,
-      )?.[1];
-      expect(linuxAssembly).toBeDefined();
-      await execute("bash", ["-c", linuxAssembly!.replace(/^ {10}/gm, "")], {
+      const linuxAssembly = extractStepScript(
+        workflow,
+        "Assemble Linux release",
+      );
+      await execute("bash", ["-c", linuxAssembly], {
         cwd: directory,
-        env: { ...buildEnv, SOURCE_DATE_EPOCH: "1700000000" },
+        env: {
+          ...process.env,
+          ALFC_RELEASE_VERSION: "v2.0.0",
+          SOURCE_DATE_EPOCH: "1700000000",
+        },
         timeout: 10000,
       });
       const releaseStage = path.join(directory, "alfc-v2.0.0-linux-x64");
