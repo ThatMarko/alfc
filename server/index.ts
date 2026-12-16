@@ -16,7 +16,7 @@ import {
   restoreAutoFanControl,
   startFanControlShutdown,
 } from "./fan-control/index";
-import { createHttpHandler } from "./http";
+import { createHttpHandler, SECURITY_HEADERS } from "./http";
 import { isElevated } from "./permissions";
 import { listenOnLoopback } from "./listeners";
 
@@ -206,7 +206,10 @@ async function runServer() {
 
     error(error: Bun.ErrorLike) {
       console.error("[Server] HTTP error:", error);
-      return new Response("Internal Server Error", { status: 500 });
+      return new Response("Internal Server Error", {
+        status: 500,
+        headers: { ...SECURITY_HEADERS },
+      });
     },
 
     websocket: websocketHandlers,

@@ -5,12 +5,25 @@ import { BACKEND_PORT } from "./utils/consts";
 const LOCALHOST_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const PRODUCTION_PORTS = new Set([String(BACKEND_PORT)]);
 const DEV_PORTS = new Set([String(BACKEND_PORT), "3000"]);
-const SECURITY_HEADERS = Object.freeze({
-  "X-Frame-Options": "DENY",
-  "Content-Security-Policy": "frame-ancestors 'none'",
-  "X-Content-Type-Options": "nosniff",
-  "Referrer-Policy": "no-referrer",
-});
+export const SECURITY_HEADERS: Readonly<Record<string, string>> = Object.freeze(
+  {
+    "X-Frame-Options": "DENY",
+    "Content-Security-Policy": "frame-ancestors 'none'",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+  },
+);
+
+function securedTextResponse(
+  body: string,
+  status = 200,
+  headers: Record<string, string> = {},
+): Response {
+  return new Response(body, {
+    status,
+    headers: { ...SECURITY_HEADERS, ...headers },
+  });
+}
 const resolvedFrontendRoots = new Map<string, string>();
 
 function resolveFrontendRoot(frontendDir: string) {
@@ -50,14 +63,14 @@ export function createHttpHandler({
 }) {
   return (request: Request, server: Bun.Server<undefined>) => {
     if (!isReady() || isShuttingDown()) {
-      return new Response("Service Unavailable", { status: 503 });
+      return securedTextResponse("Service Unavailable", 503);
     }
     // A request addressed to another host (DNS rebinding: a hostile name
     // resolving to 127.0.0.1) must not receive the dashboard or a WebSocket
     // upgrade. Browsers always send Host; a missing header is a non-browser
     // client such as the Plasma widget.
     if (!isAllowedHost(request.headers.get("host"))) {
-      return new Response("Forbidden", { status: 403 });
+      return securedTextResponse("Forbidden", 403);
     }
     const { pathname } = new URL(request.url);
     const webSocketResponse = handleWebSocketRequest(
@@ -68,13 +81,12 @@ export function createHttpHandler({
     );
     if (webSocketResponse !== null) return webSocketResponse;
     if (request.method !== "GET" && request.method !== "HEAD") {
-      return new Response("Method Not Allowed", {
-        status: 405,
-        headers: { Allow: "GET, HEAD" },
+      return securedTextResponse("Method Not Allowed", 405, {
+        Allow: "GET, HEAD",
       });
     }
     return isDev
-      ? new Response("Nothing to see here.")
+      ? securedTextResponse("Nothing to see here.")
       : serveFrontendAsset(frontendDir, pathname);
   };
 }
@@ -89,18 +101,17 @@ export function handleWebSocketRequest(
 ): Response | null | undefined {
   if (pathname !== "/ws" && pathname !== "/ws/") return null;
   if (request.method !== "GET") {
-    return new Response("Method Not Allowed", {
-      status: 405,
-      headers: { Allow: "GET" },
+    return securedTextResponse("Method Not Allowed", 405, {
+      Allow: "GET",
     });
   }
   const origin = request.headers.get("origin");
   if (!isAllowedWebSocketOrigin(origin, isDev)) {
     console.warn(`[WebSocket] Origin rejected: ${origin}`);
-    return new Response("Forbidden", { status: 403 });
+    return securedTextResponse("Forbidden", 403);
   }
   if (server.upgrade(request, { data: undefined })) return undefined;
-  return new Response("WebSocket upgrade failed", { status: 400 });
+  return securedTextResponse("WebSocket upgrade failed", 400);
 }
 
 export function isAllowedHost(host: string | null): boolean {
@@ -191,9 +202,10 @@ export async function serveFrontendAsset(
 ): Promise<Response> {
   const resolved = resolveFrontendPath(frontendDir, pathname);
   if ("status" in resolved) {
-    return new Response(resolved.status === 400 ? "Bad Request" : "Forbidden", {
-      status: resolved.status,
-    });
+    return securedTextResponse(
+      resolved.status === 400 ? "Bad Request" : "Forbidden",
+      resolved.status,
+    );
   }
 
   let root: string;
@@ -220,10 +232,10 @@ export async function serveFrontendAsset(
       code === "ENAMETOOLONG" ||
       code === "ELOOP"
     ) {
-      return new Response("Not Found", { status: 404 });
+      return securedTextResponse("Not Found", 404);
     }
     if (code === "EACCES") {
-      return new Response("Forbidden", { status: 403 });
+      return securedTextResponse("Forbidden", 403);
     }
     throw error;
   }
@@ -238,7 +250,7 @@ export async function serveFrontendAsset(
     relative.startsWith(".." + path.sep) ||
     path.isAbsolute(relative)
   ) {
-    return new Response("Forbidden", { status: 403 });
+    return securedTextResponse("Forbidden", 403);
   }
 
   // A permitted link may change the target's extension. Keep MIME inference
@@ -254,5 +266,5 @@ export async function serveFrontendAsset(
     }
     return new Response(file, { headers });
   }
-  return new Response("Not Found", { status: 404 });
+  return securedTextResponse("Not Found", 404);
 }

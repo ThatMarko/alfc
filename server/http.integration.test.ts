@@ -66,13 +66,20 @@ for (const frontendDir of [root, linkedRoot]) {
     for (const method of ['GET', 'HEAD']) {
       const denied = await fetch(new URL('/outside/private.txt', server.url), { method });
       assert.equal(denied.status, 403, 'An external symlink/junction must not serve its target');
+      assertSecurityHeaders(denied, { html: false });
       assert.equal(await denied.text(), method === 'GET' ? 'Forbidden' : '');
     }
     for (const pathname of ['/missing.txt', '/assets/missing.svg', '/assets']) {
-      assert.equal((await fetch(new URL(pathname, server.url))).status, 404);
+      const missing = await fetch(new URL(pathname, server.url));
+      assert.equal(missing.status, 404);
+      assertSecurityHeaders(missing, { html: false });
     }
-    assert.equal((await fetch(new URL('/..%2fprivate.txt', server.url))).status, 403);
-    assert.equal((await fetch(new URL('/%FF', server.url))).status, 400);
+    const traversal = await fetch(new URL('/..%2fprivate.txt', server.url));
+    assert.equal(traversal.status, 403);
+    assertSecurityHeaders(traversal, { html: false });
+    const malformed = await fetch(new URL('/%FF', server.url));
+    assert.equal(malformed.status, 400);
+    assertSecurityHeaders(malformed, { html: false });
   } finally {
     await server.stop(true);
   }
