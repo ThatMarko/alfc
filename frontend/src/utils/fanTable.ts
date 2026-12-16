@@ -15,7 +15,11 @@ export function fanTableInsertionTemperature(
     current > MAX_EMERGENCY_FAN_TEMP
   )
     return null;
-  if (row === 0) return current / 2;
+  if (row === 0) {
+    const half = current / 2;
+    const compact = Number(half.toPrecision(15));
+    return compact > 0 && compact < current ? compact : half;
+  }
   const previousRaw = table[row - 1]?.[0];
   if (previousRaw === undefined || previousRaw.trim() === "") return null;
   const previous = Number(previousRaw);

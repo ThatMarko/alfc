@@ -38,6 +38,13 @@ describe("fan curve row insertion", () => {
     ).toBeNull();
   });
 
+  it("formats row-zero halved temperatures without floating-point noise", () => {
+    expect(
+      fanTableInsertionTemperature([["0.30000000000000004", "15"]], 0),
+    ).toBe(0.15);
+    expect(fanTableInsertionTemperature([["0.2", "15"]], 0)).toBe(0.1);
+  });
+
   it("formats fractional temperature midpoints without floating-point noise", () => {
     expect(
       fanTableInsertionTemperature(
