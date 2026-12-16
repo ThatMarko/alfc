@@ -65,7 +65,9 @@ function retireSocket(ws: ServerWebSocket<unknown>) {
   // Remove before terminate: a close callback may run synchronously, or the
   // platform may deliver it later. Neither case should retain the slow peer.
   forgetSocket(ws);
-  if (ws.readyState === WebSocket.OPEN) {
+  try {
+    if (ws.readyState === WebSocket.OPEN) ws.terminate();
+  } catch {
     try {
       ws.terminate();
     } catch {
@@ -75,11 +77,17 @@ function retireSocket(ws: ServerWebSocket<unknown>) {
 }
 
 function enforceBackpressure(ws: ServerWebSocket<unknown>): boolean {
-  if (ws.readyState !== WebSocket.OPEN) {
-    forgetSocket(ws);
+  try {
+    if (ws.readyState !== WebSocket.OPEN) {
+      forgetSocket(ws);
+      return false;
+    }
+    if (ws.getBufferedAmount() < MAX_BACKPRESSURE_BYTES) return true;
+  } catch (error) {
+    console.warn("[WebSocket] Failed to inspect socket state:", error);
+    retireSocket(ws);
     return false;
   }
-  if (ws.getBufferedAmount() < MAX_BACKPRESSURE_BYTES) return true;
   retireSocket(ws);
   return false;
 }
@@ -123,7 +131,13 @@ function sendText(ws: ServerWebSocket<unknown>, message: string) {
 
 function publish(topic: string, message: string) {
   checkBackpressure();
-  for (const server of servers) server.publish(topic, message, false);
+  for (const server of servers) {
+    try {
+      server.publish(topic, message, false);
+    } catch (error) {
+      console.warn("[WebSocket] Failed to publish message:", error);
+    }
+  }
   checkBackpressure();
   scheduleBackpressureCheck();
 }
@@ -584,20 +598,26 @@ export const websocketHandlers = {
 
   open(ws: ServerWebSocket<unknown>) {
     console.log("[WebSocket] Client connected");
-    if (isShuttingDown) {
+    try {
+      if (isShuttingDown) {
+        rejectedSockets.add(ws);
+        ws.terminate();
+        return;
+      }
+      if (openSockets.size >= MAX_CONNECTIONS) {
+        console.warn("[WebSocket] Connection rejected: too many clients");
+        rejectedSockets.add(ws);
+        ws.close(1013, "Too many connections");
+        return;
+      }
+      openSockets.add(ws);
+      ws.subscribe("state");
+      sendState(ws);
+    } catch (error) {
+      console.warn("[WebSocket] Failed to initialize client:", error);
       rejectedSockets.add(ws);
-      ws.terminate();
-      return;
+      retireSocket(ws);
     }
-    if (openSockets.size >= MAX_CONNECTIONS) {
-      console.warn("[WebSocket] Connection rejected: too many clients");
-      rejectedSockets.add(ws);
-      ws.close(1013, "Too many connections");
-      return;
-    }
-    openSockets.add(ws);
-    ws.subscribe("state");
-    sendState(ws);
   },
 
   message(ws: ServerWebSocket<unknown>, message: string | Buffer) {
@@ -637,7 +657,12 @@ export const websocketHandlers = {
       "kind" in payload &&
       payload.kind === MessageToServerKind.RegisterActivitySocket
     ) {
-      ws.subscribe("activity");
+      try {
+        ws.subscribe("activity");
+      } catch (error) {
+        console.warn("[WebSocket] Failed to subscribe client:", error);
+        retireSocket(ws);
+      }
       return Promise.resolve();
     }
     if (queuedMessages >= MAX_QUEUED_MESSAGES) {
@@ -680,8 +705,8 @@ export const websocketHandlers = {
   error(error: Error, ws: ServerWebSocket<unknown>) {
     console.error("[WebSocket] Socket error:", error);
     forgetSocket(ws);
-    if (ws.readyState === WebSocket.CLOSED) return;
     try {
+      if (ws.readyState === WebSocket.CLOSED) return;
       if (ws.readyState === WebSocket.OPEN) {
         ws.close(1011, "Internal server error");
       } else {

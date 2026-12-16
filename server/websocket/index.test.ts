@@ -1472,7 +1472,6 @@ describe("websocket contract", () => {
       .mockImplementation(() => undefined);
     try {
       const ws = createSocket();
-      // Force an exception outside handleMessage's inner try/catch (inside sendError).
       ws.getBufferedAmount.mockImplementation(() => {
         throw new Error("socket already destroyed");
       });
@@ -1483,7 +1482,74 @@ describe("websocket contract", () => {
         }),
       ).resolves.toBeUndefined();
       expect(warnSpy).toHaveBeenCalledWith(
-        "[WebSocket] Failed to handle message:",
+        "[WebSocket] Failed to inspect socket state:",
+        expect.any(Error),
+      );
+      expect(ws.terminate).toHaveBeenCalledOnce();
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("keeps a committed mutation successful when a publisher throws", async () => {
+    const warnSpy = vi
+      .spyOn(console, "warn")
+      .mockImplementation(() => undefined);
+    try {
+      const ws = createSocket();
+      openSocket(ws);
+      server.publish.mockImplementationOnce(() => {
+        throw new Error("publish failed");
+      });
+      await dispatchMessage(ws, {
+        kind: MessageToServerKind.FixedPercentage,
+        data: 70,
+        requestId: "publisher-failure",
+      });
+      expect(state.fixedPercentage).toBe(70);
+      expect(getLastSentJson(ws)).toEqual({
+        kind: MessageToClientKind.Success,
+        requestId: "publisher-failure",
+        data: 70,
+      });
+      expect(warnSpy).toHaveBeenCalledWith(
+        "[WebSocket] Failed to publish message:",
+        expect.any(Error),
+      );
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("contains bad socket setup and activity subscription failures", async () => {
+    const warnSpy = vi
+      .spyOn(console, "warn")
+      .mockImplementation(() => undefined);
+    try {
+      const brokenOpen = createSocket();
+      brokenOpen.subscribe.mockImplementationOnce(() => {
+        throw new Error("subscribe failed");
+      });
+      expect(() =>
+        websocketHandlers.open(
+          brokenOpen as unknown as import("bun").ServerWebSocket<unknown>,
+        ),
+      ).not.toThrow();
+      expect(brokenOpen.terminate).toHaveBeenCalledOnce();
+
+      const brokenActivity = createSocket();
+      openSocket(brokenActivity);
+      brokenActivity.subscribe.mockImplementationOnce(() => {
+        throw new Error("activity subscribe failed");
+      });
+      await expect(
+        dispatchMessage(brokenActivity, {
+          kind: MessageToServerKind.RegisterActivitySocket,
+        }),
+      ).resolves.toBeUndefined();
+      expect(brokenActivity.terminate).toHaveBeenCalledOnce();
+      expect(warnSpy).toHaveBeenCalledWith(
+        "[WebSocket] Failed to subscribe client:",
         expect.any(Error),
       );
     } finally {
