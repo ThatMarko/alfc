@@ -31,11 +31,13 @@ function matchesMethodQuery(
 
 export function RawUI() {
   const runRef = useRef<HTMLButtonElement>(null);
+  const argRef = useRef<Record<string, HTMLInputElement | null>>({});
 
   const [kind, setKind] = useState<Kind>(Kind.Get);
   const [methodName, setMethodName] = useState("");
   const [methodFilter, setMethodFilter] = useState("");
   const [args, setArgs] = useState<{ [key: string]: string }>({});
+  const [invalidArgName, setInvalidArgName] = useState<string | null>(null);
   const [isVisible, setIsVisible] = useState(false);
   const [result, setResult] = useState("");
   const [copied, setCopied] = useState(false);
@@ -78,6 +80,7 @@ export function RawUI() {
     setKind(event.target.value as Kind);
     setMethodName("");
     setArgs({});
+    setInvalidArgName(null);
   };
 
   const selectedMethod = methodName !== "" ? methods[methodName] : undefined;
@@ -90,7 +93,6 @@ export function RawUI() {
 
   const onSubmit: React.FormEventHandler = (event) => {
     event.preventDefault();
-    runRef.current?.focus();
     if (
       !isConnected ||
       !selectedMethod ||
@@ -107,6 +109,8 @@ export function RawUI() {
         maximumForArgument(arg.type),
       );
       if (parsed === null) {
+        setInvalidArgName(arg.name);
+        argRef.current[arg.name]?.focus();
         validationToast(
           `Argument ${arg.name} must be a whole number from 0 to ${maximumForArgument(arg.type)}.`,
           `validation:raw-arg:${arg.name}`,
@@ -115,6 +119,8 @@ export function RawUI() {
       }
       parsedArgs[arg.name] = parsed;
     }
+    setInvalidArgName(null);
+    runRef.current?.focus();
     const targetMethod = methodName;
     void runCommand(
       {
@@ -180,7 +186,12 @@ export function RawUI() {
                 step={1}
                 disabled={isBusy}
                 aria-describedby={descId}
+                aria-invalid={invalidArgName === arg.name || undefined}
+                ref={(element) => {
+                  argRef.current[arg.name] = element;
+                }}
                 onChange={(event) => {
+                  if (invalidArgName === arg.name) setInvalidArgName(null);
                   setArgs((prev) => ({
                     ...prev,
                     [arg.name]: event.target.value,
@@ -298,6 +309,7 @@ export function RawUI() {
                       ) {
                         setMethodName("");
                         setArgs({});
+                        setInvalidArgName(null);
                       }
                     }}
                   />
@@ -311,6 +323,7 @@ export function RawUI() {
                   onChange={(event) => {
                     setArgs({});
                     setMethodName(event.target.value);
+                    setInvalidArgName(null);
                   }}
                 >
                   <option value="" disabled>

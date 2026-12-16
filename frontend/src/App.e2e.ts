@@ -629,6 +629,28 @@ test("filtering out the selected raw method clears the selection and disables Ru
   expect(server.errors).toEqual([]);
 });
 
+test("raw diagnostics focuses and marks an invalid argument instead of Run", async ({
+  page,
+}) => {
+  const server = await backend(page);
+  await page.getByRole("button", { name: "Advanced diagnostics" }).click();
+  await page.getByLabel("WMI method name").selectOption("GetLightBar");
+  const input = page.getByLabel(/Index/);
+  await input.fill("999");
+  await expect(
+    page.getByRole("button", { name: "Run", exact: true }),
+  ).toBeDisabled();
+  await page.locator(".raw-form").evaluate((form) => {
+    form.dispatchEvent(
+      new Event("submit", { bubbles: true, cancelable: true }),
+    );
+  });
+  await expect(input).toBeFocused();
+  await expect(input).toHaveAttribute("aria-invalid", "true");
+  expect(server.requests).toEqual([]);
+  expect(server.errors).toEqual([]);
+});
+
 test("stale telemetry is marked until fresh data arrives and restart guidance persists", async ({
   page,
 }) => {
