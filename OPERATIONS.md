@@ -74,6 +74,12 @@ fields, ALFC logs `[State] Corrupt or invalid config detected, using defaults.`
 next change made in a client then saves a complete new file. Keep a backup if
 you edit by hand.
 
+Saving writes a temporary file, fsyncs its contents, and renames it over
+`alfc.config.json`; the directory entry itself is not fsynced, so a sudden power
+loss can discard the newest save while leaving the previous file intact. A save
+replaces a symlinked config path with a regular file instead of writing through
+the link.
+
 Other fields in the file are ignored. Capability fields such as
 `isFanControlAvailable` are never read from the file; they are detected at
 every start.
