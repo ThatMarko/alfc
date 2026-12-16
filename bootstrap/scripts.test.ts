@@ -1856,13 +1856,14 @@ exit 0
         workflow,
         "Assemble Linux release",
       );
+      const releaseEnv = {
+        ...process.env,
+        ALFC_RELEASE_VERSION: "v2.0.0",
+        SOURCE_DATE_EPOCH: "1700000000",
+      };
       await execute("bash", ["-c", linuxAssembly], {
         cwd: directory,
-        env: {
-          ...process.env,
-          ALFC_RELEASE_VERSION: "v2.0.0",
-          SOURCE_DATE_EPOCH: "1700000000",
-        },
+        env: releaseEnv,
         timeout: 10000,
       });
       const releaseStage = path.join(directory, "alfc-v2.0.0-linux-x64");
@@ -1888,16 +1889,27 @@ exit 0
         "WINDOWS.md",
       ])
         expect(await stat(path.join(releaseStage, name))).toBeTruthy();
-      expect(
-        await stat(path.join(directory, "alfc-v2.0.0-linux-x64.tar.gz")),
-      ).toBeTruthy();
+      const releaseTar = path.join(directory, "alfc-v2.0.0-linux-x64.tar.gz");
+      const plasmoidArchive = path.join(directory, "org.kde.alfc.plasmoid");
+      const firstTar = await readFile(releaseTar);
+      const firstPlasmoid = await readFile(plasmoidArchive);
       const { stdout: zipEntries } = await execute("python3", [
         "-c",
         "import sys, zipfile; print('\\n'.join(zipfile.ZipFile(sys.argv[1]).namelist()))",
-        path.join(directory, "org.kde.alfc.plasmoid"),
+        plasmoidArchive,
       ]);
       expect(zipEntries).toContain("metadata.json");
       expect(zipEntries).toContain("contents/ui/Protocol.js");
+      await rm(releaseStage, { recursive: true, force: true });
+      await rm(releaseTar, { force: true });
+      await rm(plasmoidArchive, { force: true });
+      await execute("bash", ["-c", linuxAssembly], {
+        cwd: directory,
+        env: releaseEnv,
+        timeout: 10000,
+      });
+      expect(await readFile(releaseTar)).toEqual(firstTar);
+      expect(await readFile(plasmoidArchive)).toEqual(firstPlasmoid);
     });
   },
 );
