@@ -238,9 +238,8 @@ Item {
         function test_backendAbsentThenLateStartup() {
             server.accept = false
             backend.reconnect()
-            wait(1200)
+            tryCompare(backend, "reconnectDelay", 2000)
             verify(!backend.ready)
-            verify(backend.reconnectDelay >= 2000)
             verify(backend.reconnectDelay <= 30000)
             server.accept = true
             tryCompare(backend, "ready", true, 4000)
