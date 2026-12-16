@@ -28,7 +28,7 @@ describe("linux RAPL CPUOC adapter", () => {
     ]);
 
     const originalBun = global.Bun;
-    global.Bun = {
+    vi.stubGlobal("Bun", {
       ...originalBun,
       file: vi.fn((path: string) => ({
         exists: () => Promise.resolve(values.has(path)),
@@ -56,7 +56,11 @@ describe("linux RAPL CPUOC adapter", () => {
         afterWrite?.();
         return Promise.resolve(data.length);
       }),
-    } as unknown as typeof Bun;
+    } as unknown as typeof Bun);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   it("rejects a disabled package zone before initialization or writes", async () => {

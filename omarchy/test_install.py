@@ -142,31 +142,37 @@ class InstallationTests(unittest.TestCase):
         self.assertEqual({entry.name for entry in self.target.parent.iterdir()},
                          {self.target.name})
 
-    def test_interrupted_file_replacement_cannot_leave_mixed_module(self):
+    def test_upgrade_preserves_unrelated_symlink(self):
         manage.install(self.target, self.source)
-        old = {name: (self.target / name).read_bytes() for name in manage.FILES}
-        new_source = self.make_release("release-two")
-        new = {
-            "Widget.qml": b"release-two widget",
-            "Backend.qml": b"release-two backend",
-            "Protocol.js": b"release-two protocol",
+        (self.target / "notes").mkdir()
+        (self.target / "notes" / "reminder.txt").write_text("keep this")
+        link = self.target / "notes-link"
+        link.symlink_to("notes/reminder.txt")
+        manage.install(self.target, self.make_release("release-two"))
+        self.assertTrue(link.is_symlink())
+        self.assertEqual(link.readlink(), Path("notes/reminder.txt"))
+        self.assertEqual((self.target / "Widget.qml").read_text(),
+                         "release-two widget")
+
+    def test_unrelated_copy_failure_leaves_previous_module_intact(self):
+        manage.install(self.target, self.source)
+        unrelated = self.target / "reminder.txt"
+        unrelated.write_text("keep")
+        previous = {
+            name: (self.target / name).read_bytes() for name in manage.FILES
         }
-        replacements = []
-        original_replace = Path.replace
-
-        def flaky_replace(path, destination):
-            replacements.append(Path(destination).name)
-            if len(replacements) == 2:
-                raise OSError("simulated interruption")
-            return original_replace(path, destination)
-
-        with mock.patch.object(Path, "replace", flaky_replace):
-            try:
-                manage.install(self.target, new_source)
-            except OSError:
-                pass
-        current = {name: (self.target / name).read_bytes() for name in manage.FILES}
-        self.assertIn(current, (old, new))
+        with mock.patch.object(
+            manage.shutil, "copy2", side_effect=OSError("copy failed")
+        ):
+            with self.assertRaises(OSError):
+                manage.install(self.target, self.make_release("release-two"))
+        self.assertEqual(
+            {name: (self.target / name).read_bytes() for name in manage.FILES},
+            previous,
+        )
+        self.assertEqual(unrelated.read_text(), "keep")
+        self.assertEqual({entry.name for entry in self.target.parent.iterdir()},
+                         {self.target.name})
 
     def test_interrupted_directory_swap_restores_previous_module(self):
         manage.install(self.target, self.source)

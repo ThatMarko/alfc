@@ -14,6 +14,7 @@ import { theme } from "./consts";
 import {
   errorToast,
   getFanTableRowError,
+  getFanTableValidation,
   nextRequestId,
   parseIntegerInRange,
   successToast,
@@ -102,6 +103,27 @@ describe("parseIntegerInRange", () => {
   it("rejects out-of-range values", () => {
     expect(parseIntegerInRange("-1", 0, 100)).toBeNull();
     expect(parseIntegerInRange("101", 0, 100)).toBeNull();
+  });
+});
+
+describe("getFanTableValidation", () => {
+  it("stores field-specific row errors and the first error together", () => {
+    const { rowErrors, firstError } = getFanTableValidation([
+      ["40", "15"],
+      ["35", "50"],
+      ["95", "100"],
+    ]);
+    expect(firstError).toEqual({
+      row: 1,
+      field: "temperature",
+      reason: "temperature must be higher than the previous row",
+    });
+    expect(rowErrors.get(1)).toEqual(firstError);
+    expect(rowErrors.get(2)).toEqual({
+      row: 2,
+      field: "temperature",
+      reason: "temperature must be between 0 and 90",
+    });
   });
 });
 

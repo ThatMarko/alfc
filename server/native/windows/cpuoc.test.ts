@@ -48,12 +48,12 @@ describe("windows CPUOC FFI adapter", () => {
     mockSymbols.cpuoc_tune.mockImplementation(() => 0);
 
     const originalBun = global.Bun;
-    global.Bun = {
+    vi.stubGlobal("Bun", {
       ...originalBun,
       file: vi.fn(() => ({
         exists: () => Promise.resolve(dllExists),
       })),
-    } as unknown as typeof Bun;
+    } as unknown as typeof Bun);
   });
 
   afterEach(() => {

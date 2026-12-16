@@ -11,7 +11,7 @@ describe("linux ACPI adapter", () => {
     writtenCommands = [];
 
     const originalBun = global.Bun;
-    global.Bun = {
+    vi.stubGlobal("Bun", {
       ...originalBun,
       file: vi.fn(() => ({
         exists: () => Promise.resolve(acpiExists),
@@ -21,7 +21,11 @@ describe("linux ACPI adapter", () => {
         writtenCommands.push(data);
         return Promise.resolve(data.length);
       }),
-    } as unknown as typeof Bun;
+    } as unknown as typeof Bun);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   it("formats getCall and setCall commands with reversed little-endian argument bytes", async () => {

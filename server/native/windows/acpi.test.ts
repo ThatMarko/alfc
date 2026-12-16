@@ -167,13 +167,13 @@ describe("windows WMI FFI adapter", () => {
     mockSymbols.wmi_set_named.mockImplementation(() => 0);
 
     const originalBun = global.Bun;
-    global.Bun = {
+    vi.stubGlobal("Bun", {
       ...originalBun,
       sleep: vi.fn(() => Promise.resolve()),
       file: vi.fn(() => ({
         exists: () => Promise.resolve(dllExists),
       })),
-    } as unknown as typeof Bun;
+    } as unknown as typeof Bun);
   });
 
   afterEach(() => {
