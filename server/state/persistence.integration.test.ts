@@ -200,8 +200,13 @@ describe("real configuration persistence", () => {
       );
       const entrypoint = path.join(directory, "fixture.ts");
       await writeFile(entrypoint, fixture);
+      const fixtureEnv: NodeJS.ProcessEnv = {
+        ...process.env,
+        NODE_ENV: "production",
+      };
+      delete fixtureEnv.ALFC_CONFIG_PATH;
       const { stdout } = await execute("bun", [entrypoint], {
-        env: { ...process.env, NODE_ENV: "production" },
+        env: fixtureEnv,
         timeout: 10_000,
         windowsHide: true,
       });
