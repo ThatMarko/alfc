@@ -1395,6 +1395,9 @@ exit 0
       expect(await readFile(path.join(stage, "LICENSE"))).toEqual(
         await readFile(path.join(repositoryRoot, "LICENSE")),
       );
+      expect(workflow).toContain(
+        'python tools/check_docs.py "alfc-${ALFC_RELEASE_VERSION}-windows-x64"',
+      );
     });
 
     it("packages outside the archive input and includes service, UI, widget, and documentation", async () => {
@@ -1676,6 +1679,53 @@ exit 0
           ),
         ),
       ).rejects.toThrow();
+
+      const workflow = await readFile(
+        path.join(repositoryRoot, ".github/workflows/release.yml"),
+        "utf8",
+      );
+      const linuxAssembly = workflow.match(
+        / {6}- name: Assemble Linux release\n[\s\S]*? {8}run: \|\n([\s\S]*?)(?=\n {6}- name:)/,
+      )?.[1];
+      expect(linuxAssembly).toBeDefined();
+      await execute("bash", ["-c", linuxAssembly!.replace(/^ {10}/gm, "")], {
+        cwd: directory,
+        env: { ...buildEnv, SOURCE_DATE_EPOCH: "1700000000" },
+        timeout: 10000,
+      });
+      const releaseStage = path.join(directory, "alfc-v2.0.0-linux-x64");
+      for (const name of [
+        "alfc",
+        "frontend/index.html",
+        "install.sh",
+        "uninstall.sh",
+        "run.sh",
+        "alfc.service",
+        "alfc.config.json",
+        "LICENSE",
+        "plasmoid/package/metadata.json",
+        "plasmoid/package/contents/ui/Protocol.js",
+        "plasmoid/install.sh",
+        "plasmoid/uninstall.sh",
+        "omarchy/install.sh",
+        "omarchy/module/Widget.qml",
+        "common/PROTOCOL.md",
+        "aur/README.md",
+        "assets/screenshot.png",
+        "README.md",
+        "WINDOWS.md",
+      ])
+        expect(await stat(path.join(releaseStage, name))).toBeTruthy();
+      expect(
+        await stat(path.join(directory, "alfc-v2.0.0-linux-x64.tar.gz")),
+      ).toBeTruthy();
+      const { stdout: zipEntries } = await execute("python3", [
+        "-c",
+        "import sys, zipfile; print('\\n'.join(zipfile.ZipFile(sys.argv[1]).namelist()))",
+        path.join(directory, "org.kde.alfc.plasmoid"),
+      ]);
+      expect(zipEntries).toContain("metadata.json");
+      expect(zipEntries).toContain("contents/ui/Protocol.js");
     });
   },
 );

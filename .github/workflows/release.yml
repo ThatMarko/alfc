@@ -297,6 +297,12 @@ jobs:
           SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git log -1 --pretty=%ct 2>/dev/null || echo 0)}"
           find "${RELEASE_DIR}" -exec touch -h -d "@${SOURCE_DATE_EPOCH}" {} +
 
+      - name: Validate staged Windows documentation links and anchors
+        shell: bash
+        env:
+          ALFC_RELEASE_VERSION: ${{ steps.version.outputs.version }}
+        run: python tools/check_docs.py "alfc-${ALFC_RELEASE_VERSION}-windows-x64"
+
       - name: Create zip
         shell: bash
         env:
