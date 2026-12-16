@@ -4,7 +4,10 @@ import { useVersionCheck } from "../utils/useVersionCheck";
 export function UpdateNotification() {
   const { newVersionAvailable, availableVersion, installedVersion } =
     useVersionCheck();
-  const [dismissed, setDismissed] = useState(false);
+  const [dismissedVersion, setDismissedVersion] = useState<string | null>(null);
+  const versionKey = availableVersion ?? "";
+  const dismissed =
+    dismissedVersion !== null && dismissedVersion === versionKey;
 
   if (!newVersionAvailable || dismissed) return null;
 
@@ -30,7 +33,7 @@ export function UpdateNotification() {
         <button
           type="button"
           className="secondary-button"
-          onClick={() => setDismissed(true)}
+          onClick={() => setDismissedVersion(versionKey)}
         >
           Dismiss
         </button>

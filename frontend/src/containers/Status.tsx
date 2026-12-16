@@ -50,7 +50,9 @@ export function Status({ disabled }: { disabled: boolean }) {
     }
   }
 
+  const activityMatchesSettings = activitySettingsKey === settingsKey;
   const fixedRetainingPresetOnSensorFailure =
+    activityMatchesSettings &&
     sensorFailure &&
     state?.doFixedSpeed === true &&
     state.fixedPercentage > 0 &&
@@ -88,7 +90,7 @@ export function Status({ disabled }: { disabled: boolean }) {
     readings.target === 100 &&
     expectedNormalTarget !== null &&
     expectedNormalTarget < 100 &&
-    activitySettingsKey === settingsKey;
+    activityMatchesSettings;
 
   const criticalThermalOverride =
     readings !== null &&
@@ -182,9 +184,11 @@ export function Status({ disabled }: { disabled: boolean }) {
       )}
       {sensorFailure && (
         <p className="telemetry-notice" role="alert">
-          {fixedRetainingPresetOnSensorFailure
-            ? "Sensor error. Temperature readings are stale. Fixed mode retains your configured fan speed while sensors are unavailable."
-            : "Sensor error. Temperature readings are stale. The backend is applying its fail-hot sensor failure policy while sensors are unavailable."}
+          {!activityMatchesSettings
+            ? "Sensor error. Temperature readings are stale. Settings changed; waiting for updated sensor-failure telemetry."
+            : fixedRetainingPresetOnSensorFailure
+              ? "Sensor error. Temperature readings are stale. Fixed mode retains your configured fan speed while sensors are unavailable."
+              : "Sensor error. Temperature readings are stale. The backend is applying its fail-hot sensor failure policy while sensors are unavailable."}
         </p>
       )}
       {criticalThermalOverride && maxTemp !== null && (

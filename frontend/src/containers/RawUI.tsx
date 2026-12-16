@@ -8,7 +8,11 @@ import {
   type MethodArgumentType,
 } from "../../../common/methods";
 import { parseIntegerInRange, validationToast } from "../utils/misc";
-import { useBackendCommand, useBackendState } from "../utils/useWebSocket";
+import {
+  useBackendCommand,
+  useBackendState,
+  useFocusRestoreWhenEnabled,
+} from "../utils/useWebSocket";
 
 const Kind = {
   Get: MessageToServerKind.Get,
@@ -37,7 +41,6 @@ export function RawUI() {
   const [methodName, setMethodName] = useState("");
   const [methodFilter, setMethodFilter] = useState("");
   const [args, setArgs] = useState<{ [key: string]: string }>({});
-  const [invalidArgName, setInvalidArgName] = useState<string | null>(null);
   const [isVisible, setIsVisible] = useState(false);
   const [result, setResult] = useState("");
   const [copied, setCopied] = useState(false);
@@ -45,6 +48,7 @@ export function RawUI() {
 
   const { isConnected, state } = useBackendState();
   const { isPending: isRunning, runCommand } = useBackendCommand();
+  const formRef = useFocusRestoreWhenEnabled<HTMLFormElement>(isConnected);
 
   const methods = kind === Kind.Get ? getMethods : setMethods;
 
@@ -66,6 +70,22 @@ export function RawUI() {
       });
   }, [kind, methodFilter, methods]);
 
+  const selectedMethod = methodName !== "" ? methods[methodName] : undefined;
+  const argErrors = useMemo(() => {
+    const errors: Record<string, string> = {};
+    if (!selectedMethod) return errors;
+    for (const arg of selectedMethod.inArgs) {
+      const max =
+        kind === Kind.Set && methodName === "SetAIBoostStatus"
+          ? 1
+          : argumentMaximum(arg.type);
+      if (parseIntegerInRange(args[arg.name] ?? "", 0, max) === null) {
+        errors[arg.name] = `Must be a whole number from 0 to ${max}.`;
+      }
+    }
+    return errors;
+  }, [args, kind, methodName, selectedMethod]);
+
   if (!state) {
     return null;
   }
@@ -80,10 +100,7 @@ export function RawUI() {
     setKind(event.target.value as Kind);
     setMethodName("");
     setArgs({});
-    setInvalidArgName(null);
   };
-
-  const selectedMethod = methodName !== "" ? methods[methodName] : undefined;
 
   const isManaged = kind === Kind.Set && managedFanMethods.has(methodName);
   const isUnavailableBoost =
@@ -109,7 +126,6 @@ export function RawUI() {
         maximumForArgument(arg.type),
       );
       if (parsed === null) {
-        setInvalidArgName(arg.name);
         argRef.current[arg.name]?.focus();
         validationToast(
           `Argument ${arg.name} must be a whole number from 0 to ${maximumForArgument(arg.type)}.`,
@@ -119,7 +135,6 @@ export function RawUI() {
       }
       parsedArgs[arg.name] = parsed;
     }
-    setInvalidArgName(null);
     runRef.current?.focus();
     const targetMethod = methodName;
     void runCommand(
@@ -154,13 +169,24 @@ export function RawUI() {
   };
 
   const onCopyOutput = async () => {
-    if (!result || !navigator.clipboard?.writeText) return;
+    if (!result) return;
+    if (!navigator.clipboard?.writeText) {
+      validationToast(
+        "Clipboard access is unavailable. Select the output and copy it manually.",
+        "raw-copy-unavailable",
+      );
+      return;
+    }
     try {
       await navigator.clipboard.writeText(result);
       setCopied(true);
       setStatusAnnouncement("Command output copied to clipboard.");
     } catch {
       setCopied(false);
+      validationToast(
+        "Copy failed. Select the output and copy it manually.",
+        "raw-copy-failed",
+      );
     }
   };
 
@@ -172,6 +198,8 @@ export function RawUI() {
           const max = maximumForArgument(arg.type);
           const inputId = `raw-arg-${arg.name}`;
           const descId = `raw-arg-${arg.name}-desc`;
+          const errorId = `raw-arg-${arg.name}-error`;
+          const error = argErrors[arg.name];
           return (
             <div key={arg.name} className="field raw-arg-field">
               <label htmlFor={inputId}>
@@ -185,13 +213,12 @@ export function RawUI() {
                 required
                 step={1}
                 disabled={isBusy}
-                aria-describedby={descId}
-                aria-invalid={invalidArgName === arg.name || undefined}
+                aria-describedby={error ? `${descId} ${errorId}` : descId}
+                aria-invalid={error !== undefined || undefined}
                 ref={(element) => {
                   argRef.current[arg.name] = element;
                 }}
                 onChange={(event) => {
-                  if (invalidArgName === arg.name) setInvalidArgName(null);
                   setArgs((prev) => ({
                     ...prev,
                     [arg.name]: event.target.value,
@@ -202,6 +229,11 @@ export function RawUI() {
               <small id={descId}>
                 {arg.description} (0–{max})
               </small>
+              {error && (
+                <span id={errorId} className="field-error" role="alert">
+                  {error}
+                </span>
+              )}
             </div>
           );
         })}
@@ -213,14 +245,7 @@ export function RawUI() {
     !isManaged &&
     !isUnavailableBoost &&
     selectedMethod !== undefined &&
-    selectedMethod.inArgs.every(
-      (arg) =>
-        parseIntegerInRange(
-          args[arg.name] ?? "",
-          0,
-          maximumForArgument(arg.type),
-        ) !== null,
-    );
+    Object.keys(argErrors).length === 0;
 
   return (
     <section className="panel" aria-label="Advanced diagnostics">
@@ -230,7 +255,7 @@ export function RawUI() {
           className="raw-disclosure-button"
           onClick={() => setIsVisible((open) => !open)}
           aria-expanded={isVisible}
-          aria-controls="raw-ui-content"
+          aria-controls={isVisible ? "raw-ui-content" : undefined}
         >
           <span aria-hidden="true">{isVisible ? "▾" : "▸"}</span> Advanced
           diagnostics
@@ -261,7 +286,12 @@ export function RawUI() {
             </p>
           )}
           <div className="raw-controls">
-            <form className="raw-form" onSubmit={onSubmit}>
+            <form
+              ref={formRef}
+              noValidate
+              className="raw-form"
+              onSubmit={onSubmit}
+            >
               <fieldset className="raw-kind-group" disabled={isBusy}>
                 <legend>Command type</legend>
                 <label>
@@ -309,12 +339,12 @@ export function RawUI() {
                       ) {
                         setMethodName("");
                         setArgs({});
-                        setInvalidArgName(null);
                       }
                     }}
                   />
                 </div>
                 <select
+                  id="raw-method-name"
                   name="methodName"
                   aria-label="WMI method name"
                   size={10}
@@ -323,7 +353,6 @@ export function RawUI() {
                   onChange={(event) => {
                     setArgs({});
                     setMethodName(event.target.value);
-                    setInvalidArgName(null);
                   }}
                 >
                   <option value="" disabled>

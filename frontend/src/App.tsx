@@ -5,7 +5,11 @@ import { FixedSpeed } from "./containers/FixedSpeed";
 import { RawUI } from "./containers/RawUI";
 import { Toggles } from "./containers/Toggles";
 import { Status } from "./containers/Status";
-import { useBackendCommand, useBackendState } from "./utils/useWebSocket";
+import {
+  useBackendCommand,
+  useBackendState,
+  useFocusRestoreWhenEnabled,
+} from "./utils/useWebSocket";
 import { UpdateNotification } from "./components/UpdateNotification";
 
 function App() {
@@ -14,6 +18,9 @@ function App() {
   const doFixedSpeed = state?.doFixedSpeed ?? false;
   const isFanControlAvailable = state?.isFanControlAvailable !== false;
   const disabled = !isConnected || !isFanControlAvailable || isPending;
+  const modeOptionsRef = useFocusRestoreWhenEnabled<HTMLDivElement>(
+    isConnected && isFanControlAvailable,
+  );
 
   const changeMode = (fixed: boolean) => {
     if (disabled || fixed === doFixedSpeed) return;
@@ -51,7 +58,7 @@ function App() {
           <p className="section-description">
             Choose how ALFC sets the shared target for both fans.
           </p>
-          <div className="mode-options">
+          <div className="mode-options" ref={modeOptionsRef}>
             <button
               type="button"
               aria-pressed={!doFixedSpeed}

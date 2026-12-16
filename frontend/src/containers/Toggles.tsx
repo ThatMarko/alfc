@@ -2,16 +2,23 @@ import { setMethods } from "../../../common/methods";
 import { MessageToServerKind } from "../../../common/types";
 import { Toggle } from "../components/Toggle";
 import { ToggleState } from "../utils/enums";
-import { useBackendCommand, useBackendState } from "../utils/useWebSocket";
+import {
+  useBackendCommand,
+  useBackendState,
+  useFocusRestoreWhenEnabled,
+} from "../utils/useWebSocket";
 
 export function Toggles() {
   const { isConnected, state } = useBackendState();
   const { isPending, runCommand } = useBackendCommand();
   const gpuBoostMethod = setMethods.SetAIBoostStatus;
+  const sectionRef = useFocusRestoreWhenEnabled<HTMLElement>(
+    isConnected && state?.isGpuBoostAvailable === true,
+  );
   if (!state) return null;
 
   return (
-    <section className="panel" aria-label="GPU boost settings">
+    <section ref={sectionRef} className="panel" aria-label="GPU boost settings">
       {state.isGpuBoostAvailable !== true ? (
         <>
           <h2>GPU Boost</h2>

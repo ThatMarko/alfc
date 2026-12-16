@@ -6,7 +6,11 @@ import {
   MIN_EMERGENCY_FAN_SPEED,
 } from "../../../common/validation";
 import { LiveFanCurveGraph } from "../components/FanCurveGraph";
-import { useBackendCommand, useBackendState } from "../utils/useWebSocket";
+import {
+  useBackendCommand,
+  useBackendState,
+  useFocusRestoreWhenEnabled,
+} from "../utils/useWebSocket";
 import { createFanRowId } from "../utils/fanTable";
 import { getFanTableValidation, validationToast } from "../utils/misc";
 import { FanTableEditor, type FanTableFocusHandle } from "./FanTableEditor";
@@ -73,6 +77,9 @@ export function FanTable({ disabled }: { disabled: boolean }) {
   const [gpuTable, setGPUTable] = useStableFanTableDraft(
     state?.gpuFanTable ?? [],
   );
+  const formRef = useFocusRestoreWhenEnabled<HTMLFormElement>(
+    isConnected && state?.isFanControlAvailable !== false,
+  );
 
   const cpuValidation = useMemo(
     () =>
@@ -97,6 +104,8 @@ export function FanTable({ disabled }: { disabled: boolean }) {
 
   const onReset = () => {
     if (isDisabled || isApplying || !hasUnsavedChanges) return;
+    cpuFocusRef.current?.focusCell(0, "temperature");
+    if (document.activeElement === document.body) formRef.current?.focus();
     setCPUTable((current) => reconcileItems(state.cpuFanTable, current));
     setGPUTable((current) => reconcileItems(state.gpuFanTable, current));
   };
@@ -137,6 +146,7 @@ export function FanTable({ disabled }: { disabled: boolean }) {
 
   return (
     <form
+      ref={formRef}
       id="automatic-fan-curves"
       tabIndex={-1}
       noValidate

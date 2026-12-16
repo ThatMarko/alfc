@@ -11,6 +11,7 @@ import {
   useBackendCommand,
   useBackendDraft,
   useBackendState,
+  useFocusRestoreWhenEnabled,
 } from "../utils/useWebSocket";
 
 export function CPUTuning() {
@@ -21,6 +22,9 @@ export function CPUTuning() {
   const { isPending: isApplying, runCommand } = useBackendCommand();
   const [pl1, setPL1] = useBackendDraft(String(state?.pl1 ?? 0));
   const [pl2, setPL2] = useBackendDraft(String(state?.pl2 ?? 0));
+  const sectionRef = useFocusRestoreWhenEnabled<HTMLElement>(
+    isConnected && isCpuTuningAvailable,
+  );
   if (!state) return null;
 
   const parsedPl1 = parseIntegerInRange(
@@ -74,6 +78,7 @@ export function CPUTuning() {
       !hasUnsavedChanges
     )
       return;
+    pl1Ref.current?.focus();
     setPL1(String(state.pl1));
     setPL2(String(state.pl2));
   };
@@ -106,7 +111,7 @@ export function CPUTuning() {
   };
 
   return (
-    <section className="panel" aria-label="CPU power limits">
+    <section ref={sectionRef} className="panel" aria-label="CPU power limits">
       <div className="panel-header">
         <h2>
           CPU power limits{" "}

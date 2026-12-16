@@ -629,24 +629,30 @@ test("filtering out the selected raw method clears the selection and disables Ru
   expect(server.errors).toEqual([]);
 });
 
-test("raw diagnostics focuses and marks an invalid argument instead of Run", async ({
+test("raw diagnostics shows inline validation and clears it when corrected", async ({
   page,
 }) => {
   const server = await backend(page);
   await page.getByRole("button", { name: "Advanced diagnostics" }).click();
   await page.getByLabel("WMI method name").selectOption("GetLightBar");
   const input = page.getByLabel(/Index/);
+  const run = page.getByRole("button", { name: "Run", exact: true });
   await input.fill("999");
-  await expect(
-    page.getByRole("button", { name: "Run", exact: true }),
-  ).toBeDisabled();
-  await page.locator(".raw-form").evaluate((form) => {
-    form.dispatchEvent(
-      new Event("submit", { bubbles: true, cancelable: true }),
-    );
-  });
-  await expect(input).toBeFocused();
+  await expect(run).toBeDisabled();
   await expect(input).toHaveAttribute("aria-invalid", "true");
+  await expect(input).toHaveAttribute(
+    "aria-describedby",
+    /raw-arg-Index-error/,
+  );
+  await expect(
+    page.getByText("Must be a whole number from 0 to 255.", { exact: true }),
+  ).toBeVisible();
+  await input.fill("1");
+  await expect(input).not.toHaveAttribute("aria-invalid");
+  await expect(run).toBeEnabled();
+  await expect(
+    page.getByText("Must be a whole number from 0 to 255.", { exact: true }),
+  ).toHaveCount(0);
   expect(server.requests).toEqual([]);
   expect(server.errors).toEqual([]);
 });
@@ -796,7 +802,10 @@ test("fan row controls cannot insert duplicate floating-point temperatures", asy
     page.getByRole("button", { name: "Add CPU row before row 2", exact: true }),
   ).toBeDisabled();
   await page
-    .getByRole("button", { name: "Append CPU fan curve row", exact: true })
+    .getByRole("button", {
+      name: "Add row: append CPU fan curve row",
+      exact: true,
+    })
     .click();
   await expect(page.getByLabel("CPU temperature for row 4")).toHaveValue("89");
   await page
@@ -810,7 +819,10 @@ test("fan row controls cannot insert duplicate floating-point temperatures", asy
   await expect(originalRow).toHaveValue("89");
   await originalRow.fill("90");
   await expect(
-    page.getByRole("button", { name: "Append CPU fan curve row", exact: true }),
+    page.getByRole("button", {
+      name: "Add row: append CPU fan curve row",
+      exact: true,
+    }),
   ).toBeDisabled();
   await originalRow.fill("2");
   await expect(originalRow).toBeFocused();
@@ -1034,7 +1046,9 @@ test("fan curve add-row controls disable at sixteen rows and re-enable after rem
     Math.min(100, index * 7),
   ]);
   const server = await backend(page, { cpuFanTable: sixteen });
-  const append = page.getByRole("button", { name: "Append CPU fan curve row" });
+  const append = page.getByRole("button", {
+    name: "Add row: append CPU fan curve row",
+  });
   const insertSecond = page.getByRole("button", {
     name: "Add CPU row before row 2",
   });
@@ -1284,13 +1298,195 @@ test("clearing a saved zero fan-table field enables Reload", async ({
   // Clearing the last row temperature also disables Append so it cannot insert 1°C.
   const lastTemp = page.getByLabel("CPU temperature for row 2");
   const append = page.getByRole("button", {
-    name: "Append CPU fan curve row",
+    name: "Add row: append CPU fan curve row",
     exact: true,
   });
   await expect(append).toBeEnabled();
   await lastTemp.fill("");
   await expect(append).toBeDisabled();
   expect(server.requests).toEqual([]);
+  expect(server.errors).toEqual([]);
+});
+
+test("reset, reload, and row-cap actions keep keyboard focus inside the form", async ({
+  page,
+}) => {
+  const fifteen: [number, number][] = Array.from({ length: 15 }, (_, index) => [
+    index * 6,
+    Math.min(100, index * 7),
+  ]);
+  const server = await backend(page, { cpuFanTable: fifteen });
+  const fixed = page.getByLabel("Fixed fan speed percentage");
+  const fixedForm = page.getByRole("form", { name: "Fixed speed preset" });
+  await fixed.fill("61");
+  const fixedReset = fixedForm.getByRole("button", { name: "Reset" });
+  await fixedReset.focus();
+  await page.keyboard.press("Enter");
+  await expect(fixed).toHaveValue("50");
+  await expect(fixed).toBeFocused();
+  await expect(fixedReset).toBeDisabled();
+
+  const pl1 = page.getByLabel("PL1 (W)");
+  const tuning = page.locator("form").filter({ has: pl1 });
+  await pl1.fill("47");
+  const tuningReset = tuning.getByRole("button", { name: "Reset" });
+  await tuningReset.focus();
+  await page.keyboard.press("Enter");
+  await expect(pl1).toHaveValue("37");
+  await expect(pl1).toBeFocused();
+  await expect(tuningReset).toBeDisabled();
+
+  const curves = page.getByRole("form", { name: "Automatic fan curves" });
+  const temperature = page.getByLabel("CPU temperature for row 1", {
+    exact: true,
+  });
+  await temperature.fill("42");
+  const reload = curves.getByRole("button", { name: "Reload" });
+  await reload.focus();
+  await page.keyboard.press("Enter");
+  await expect(temperature).toHaveValue("0");
+  await expect(temperature).toBeFocused();
+  await expect(reload).toBeDisabled();
+
+  const append = curves.getByRole("button", {
+    name: "Add row: append CPU fan curve row",
+    exact: true,
+  });
+  await append.click();
+  await expect(
+    page.getByLabel("CPU temperature for row 16", { exact: true }),
+  ).toBeFocused();
+  await expect(append).toBeDisabled();
+  expect(server.errors).toEqual([]);
+});
+
+test("focus returns to the disabled control after reconnect and capability recovery", async ({
+  page,
+}) => {
+  const server = await backend(page);
+  const fixed = page.getByLabel("Fixed fan speed percentage");
+  await fixed.focus();
+  await server.connections.at(-1)?.close({ code: 1012, reason: "restart" });
+  await expect(fixed).toBeDisabled();
+  await expect(page.getByText("Reconnecting", { exact: true })).toBeVisible();
+  await expect(fixed).toBeEnabled();
+  await expect(fixed).toBeFocused();
+
+  const pl1 = page.getByLabel("PL1 (W)");
+  await pl1.focus();
+  server.push({ isCpuTuningAvailable: false });
+  await expect(
+    page.getByText("CPU Tuning is not available.", { exact: false }),
+  ).toBeVisible();
+  server.push({ isCpuTuningAvailable: true });
+  await expect(pl1).toBeEnabled();
+  await expect(pl1).toBeFocused();
+
+  await fixed.focus();
+  server.push({ isFanControlAvailable: false });
+  await expect(fixed).toBeDisabled();
+  server.push({ isFanControlAvailable: true });
+  await expect(fixed).toBeEnabled();
+  await expect(fixed).toBeFocused();
+  expect(server.errors).toEqual([]);
+});
+
+test("fan controls include visible labels in accessible names", async ({
+  page,
+}) => {
+  await backend(page);
+  await expect(
+    page.getByRole("spinbutton", {
+      name: "Fan target (%) — fixed fan speed percentage",
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("slider", {
+      name: "Fan target (%) — fixed fan speed slider",
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", {
+      name: "Add row: append CPU fan curve row",
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", {
+      name: "Add row: append GPU fan curve row",
+      exact: true,
+    }),
+  ).toBeVisible();
+});
+
+test("append-row hints explain negative and above-maximum temperatures", async ({
+  page,
+}) => {
+  await backend(page);
+  const lastTemperature = page.getByLabel("CPU temperature for row 3");
+  const append = page.getByRole("button", {
+    name: "Add row: append CPU fan curve row",
+    exact: true,
+  });
+  await lastTemperature.fill("-5");
+  await expect(append).toBeDisabled();
+  await expect(append).toHaveAttribute("aria-describedby", "cpu-append-hint");
+  await expect(page.locator("#cpu-append-hint")).toHaveText(
+    "Enter a last temperature from 0 to 90°C to append a row.",
+  );
+  await lastTemperature.fill("95");
+  await expect(page.locator("#cpu-append-hint")).toHaveText(
+    "Lower the last temperature below 90°C to append a row.",
+  );
+  await lastTemperature.fill("90");
+  await expect(page.locator("#cpu-append-hint")).toHaveText(
+    "Last row is already at 90°C.",
+  );
+});
+
+test("sensor failure copy waits for fresh activity after a settings change", async ({
+  page,
+}) => {
+  const server = await backend(page, {
+    doFixedSpeed: true,
+    fixedPercentage: 25,
+  });
+  server.send({
+    kind: "fancontrolactivity",
+    data: {
+      appliedSpeed: 25,
+      avgCPUTemp: 60,
+      avgGPUTemp: 55,
+      target: 25,
+      sensorFailure: true,
+    },
+  });
+  await expect(
+    page.getByText(/Fixed mode retains your configured fan speed/),
+  ).toBeVisible();
+  server.push({ fixedPercentage: 50 });
+  await expect(
+    page.getByText(/waiting for updated sensor-failure telemetry/i),
+  ).toBeVisible();
+  await expect(
+    page.getByText(/Fixed mode retains your configured fan speed/),
+  ).toHaveCount(0);
+  await expect(page.getByText(/fail-hot/)).toHaveCount(0);
+  server.send({
+    kind: "fancontrolactivity",
+    data: {
+      appliedSpeed: 50,
+      avgCPUTemp: 60,
+      avgGPUTemp: 55,
+      target: 50,
+      sensorFailure: true,
+    },
+  });
+  await expect(
+    page.getByText(/Fixed mode retains your configured fan speed/),
+  ).toBeVisible();
   expect(server.errors).toEqual([]);
 });
 

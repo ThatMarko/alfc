@@ -5,7 +5,13 @@ import {
   faThermometerHalf,
 } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { Fragment, useImperativeHandle, useRef, type RefObject } from "react";
+import {
+  Fragment,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  type RefObject,
+} from "react";
 import {
   MAX_EMERGENCY_FAN_TEMP,
   MAX_FAN_TABLE_ENTRIES,
@@ -44,6 +50,16 @@ export function FanTableEditor({
 }: Props) {
   const temperatureInputsRef = useRef(new Map<string, HTMLInputElement>());
   const speedInputsRef = useRef(new Map<string, HTMLInputElement>());
+  const pendingFocusIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const pendingId = pendingFocusIdRef.current;
+    if (!pendingId) return;
+    const input = temperatureInputsRef.current.get(pendingId);
+    if (!input) return;
+    pendingFocusIdRef.current = null;
+    input.focus();
+  }, [value]);
 
   useImperativeHandle(
     focusRef,
@@ -152,11 +168,15 @@ export function FanTableEditor({
                 const nextValue = value.slice();
                 if (insertionTemperature === null) return;
                 const percentage = fanTableInsertionSpeed(value, idx);
+                const newRowId = createFanRowId();
                 nextValue.splice(idx, 0, [
                   String(insertionTemperature),
                   String(percentage),
-                  createFanRowId(),
+                  newRowId,
                 ]);
+                if (nextValue.length >= MAX_FAN_TABLE_ENTRIES) {
+                  pendingFocusIdRef.current = newRowId;
+                }
                 onChange(nextValue);
               }}
             >
@@ -212,9 +232,13 @@ export function FanTableEditor({
       ? `Maximum of ${MAX_FAN_TABLE_ENTRIES} rows reached.`
       : value.length > 0 && !Number.isFinite(lastTemp)
         ? "Enter a valid last temperature to append a row."
-        : value.length > 0 && lastTemp >= MAX_EMERGENCY_FAN_TEMP
-          ? `Last row is already at ${MAX_EMERGENCY_FAN_TEMP}°C.`
-          : null
+        : value.length > 0 && lastTemp < 0
+          ? `Enter a last temperature from 0 to ${MAX_EMERGENCY_FAN_TEMP}°C to append a row.`
+          : value.length > 0 && lastTemp === MAX_EMERGENCY_FAN_TEMP
+            ? `Last row is already at ${MAX_EMERGENCY_FAN_TEMP}°C.`
+            : value.length > 0 && lastTemp > MAX_EMERGENCY_FAN_TEMP
+              ? `Lower the last temperature below ${MAX_EMERGENCY_FAN_TEMP}°C to append a row.`
+              : null
     : null;
   const appendHintId = `${slug}-append-hint`;
 
@@ -245,7 +269,7 @@ export function FanTableEditor({
         <button
           type="button"
           className="secondary-button curve-append-button"
-          aria-label={`Append ${label} fan curve row`}
+          aria-label={`Add row: append ${label} fan curve row`}
           aria-describedby={appendDisabledReason ? appendHintId : undefined}
           disabled={!canAppendRow}
           onClick={() => {
@@ -254,10 +278,19 @@ export function FanTableEditor({
               value.length === 0
                 ? 0
                 : Math.min(MAX_EMERGENCY_FAN_TEMP, Math.max(0, lastTemp + 1));
-            onChange([
+            const newRowId = createFanRowId();
+            const nextValue: FanTableItems = [
               ...value,
-              [String(temperature), last?.[1] ?? "0", createFanRowId()],
-            ]);
+              [
+                String(temperature),
+                last?.[1]?.trim() ? last[1] : "0",
+                newRowId,
+              ],
+            ];
+            if (nextValue.length >= MAX_FAN_TABLE_ENTRIES) {
+              pendingFocusIdRef.current = newRowId;
+            }
+            onChange(nextValue);
           }}
         >
           Add row
