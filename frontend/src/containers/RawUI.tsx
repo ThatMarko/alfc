@@ -16,6 +16,19 @@ const Kind = {
 } as const;
 type Kind = (typeof Kind)[keyof typeof Kind];
 
+function matchesMethodQuery(
+  name: string,
+  description: string,
+  query: string,
+): boolean {
+  const normalized = query.trim().toLowerCase();
+  return (
+    normalized === "" ||
+    name.toLowerCase().includes(normalized) ||
+    description.toLowerCase().includes(normalized)
+  );
+}
+
 export function RawUI() {
   const runRef = useRef<HTMLButtonElement>(null);
 
@@ -34,13 +47,9 @@ export function RawUI() {
   const methods = kind === Kind.Get ? getMethods : setMethods;
 
   const methodNameOptions = useMemo(() => {
-    const query = methodFilter.trim().toLowerCase();
     return Object.entries(methods)
-      .filter(
-        ([name, method]) =>
-          query === "" ||
-          name.toLowerCase().includes(query) ||
-          method.description.toLowerCase().includes(query),
+      .filter(([name, method]) =>
+        matchesMethodQuery(name, method.description, methodFilter),
       )
       .map(([name]) => {
         const label =
@@ -274,7 +283,23 @@ export function RawUI() {
                     placeholder="Filter by name or description…"
                     disabled={isBusy}
                     value={methodFilter}
-                    onChange={(event) => setMethodFilter(event.target.value)}
+                    onChange={(event) => {
+                      const nextFilter = event.target.value;
+                      setMethodFilter(nextFilter);
+                      const selected =
+                        methodName !== "" ? methods[methodName] : undefined;
+                      if (
+                        selected &&
+                        !matchesMethodQuery(
+                          methodName,
+                          selected.description,
+                          nextFilter,
+                        )
+                      ) {
+                        setMethodName("");
+                        setArgs({});
+                      }
+                    }}
                   />
                 </div>
                 <select

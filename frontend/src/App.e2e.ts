@@ -604,6 +604,31 @@ test("raw diagnostics preserve large results, filter methods, and cannot bypass 
   expect(server.errors).toEqual([]);
 });
 
+test("filtering out the selected raw method clears the selection and disables Run", async ({
+  page,
+}) => {
+  const server = await backend(page);
+  await page.getByRole("button", { name: "Advanced diagnostics" }).click();
+  const filter = page.getByLabel("Filter methods");
+  const select = page.getByLabel("WMI method name");
+  const run = page.getByRole("button", { name: "Run", exact: true });
+  await filter.fill("CheckBIOSMode");
+  await select.selectOption("CheckBIOSMode");
+  await expect(run).toBeEnabled();
+  await expect(
+    page.getByText("CheckBIOSMode", { exact: true }).first(),
+  ).toBeVisible();
+  await filter.fill("Fan");
+  await expect(select).toHaveValue("");
+  await expect(run).toBeDisabled();
+  await expect(
+    page
+      .locator(".raw-method-meta")
+      .getByText("CheckBIOSMode", { exact: true }),
+  ).toHaveCount(0);
+  expect(server.errors).toEqual([]);
+});
+
 test("stale telemetry is marked until fresh data arrives and restart guidance persists", async ({
   page,
 }) => {
