@@ -80,7 +80,7 @@ prerelease, so publishing it does not make it the repository's latest release:
 
 The Windows service XML uses WinSW's exact `stopparentprocessfirst` and
 `stoptimeout` element names. The 15-second wrapper allowance covers the backend's
-12-second bounded shutdown attempt. Review archive contents and checksum entries,
+13-second bounded shutdown attempt. Review archive contents and checksum entries,
 release notes, platform results, and hardware limitations before publishing the
 draft. Validate extracted Markdown with `python3 tools/check_docs.py PATH_TO_STAGE`
 from the source checkout. The Omarchy installer needs its QML files and the

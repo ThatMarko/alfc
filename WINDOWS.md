@@ -123,12 +123,12 @@ Get-Service alfc
 
 When the service stops, WinSW sends Ctrl+C (ALFC also listens for `SIGBREAK`,
 `SIGTERM`, and `SIGHUP` on Windows) and waits up to 15 seconds. ALFC uses at
-most 12 of them to finish pending work and hand fan control back to the BIOS.
+most 13 of them to finish pending work and hand fan control back to the BIOS.
 During a full Windows shutdown or reboot, however, the Service Control Manager
 enforces the system-wide `WaitToKillServiceTimeout` (5 seconds by default on
 Windows), which is shorter than WinSW's 15-second stop timeout; if firmware
 calls are slow during OS shutdown, Windows may terminate the service before the
-12-second BIOS handoff budget finishes. Stop the service manually first if you
+13-second BIOS handoff budget finishes. Stop the service manually first if you
 want to confirm BIOS handoff before shutting down or rebooting.
 
 ## Configuration changes

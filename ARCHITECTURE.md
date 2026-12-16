@@ -286,7 +286,7 @@ flowchart TD
 
 - Both BIOS commands (`SetFixedFanStatus 0` and `SetAutoFanStatus 1`) are
   attempted even if earlier steps failed.
-- The whole sequence has a hard 12-second deadline. systemd, OpenRC and WinSW
+- The whole sequence has a hard 13-second deadline. systemd, OpenRC and WinSW
   allow 15 seconds before force-killing the process.
 - A hung firmware or driver call cannot be cancelled. If the handoff fails or
   times out, the log says so. Forced termination can leave the last manual fan
@@ -354,12 +354,12 @@ Typical installed locations:
   process that can reach `127.0.0.1:5522` or `[::1]:5522`.
 - Browser WebSocket connections must come from a loopback `http`/`https`
   origin (`localhost`, `127.0.0.1` or `[::1]`) on port `5522` (`5522` or `3000`
-  in development). Every request must also carry a loopback `Host` header, which
-  blocks DNS-rebinding names that resolve to the loopback address. This stops
-  ordinary websites, and pages served by another local web server on a different
-  port, from driving the API through your browser. It is **not**
-  authentication: native programs send no origin and are accepted, and any
-  other service hosted on an allowed loopback origin is trusted too.
+  in development). Browser requests must also carry a loopback `Host` header,
+  which blocks DNS-rebinding names that resolve to the loopback address. This
+  stops ordinary websites, and pages served by another local web server on a
+  different port, from driving the API through your browser. It is **not**
+  authentication: native programs send no origin or Host and are accepted, and
+  any other service hosted on an allowed loopback origin is trusted too.
 - Protect the installation directory and `alfc.config.json` from unprivileged
   modification; the backend executes and loads them as root/Administrator.
 - Raw diagnostics in the web UI can call firmware methods directly. Setters
