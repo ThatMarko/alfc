@@ -19,7 +19,10 @@ Item {
     readonly property bool hasState: backend != null && backend.hasState
     readonly property bool hasActivity: backend != null && backend.hasFreshActivity
     readonly property bool hasTelemetrySnapshot: backend != null && backend.hasActivity
+    readonly property bool activityMatchesSettings: backend == null
+        || backend.activityMatchesSettings !== false
     readonly property bool staleActivity: hasTelemetrySnapshot && !hasActivity
+        && fanControlAvailable
     readonly property bool telemetryUnavailable: backend != null
         && backend.initialActivityTimedOut
     readonly property int staleActivitySeconds: staleActivity
@@ -87,7 +90,6 @@ Item {
     readonly property bool isWarm: hasTelemetrySnapshot && !isCritical
         && (Math.round(safeActivity.avgCPUTemp) >= warningTemp - 10
             || Math.round(safeActivity.avgGPUTemp) >= warningTemp - 10)
-    readonly property bool isWarning: isCritical || isWarm
     // sensorFailure is absent on protocol 1.0 servers — treated as false
     readonly property bool sensorFailure: hasTelemetrySnapshot
         && safeActivity.sensorFailure === true
@@ -95,11 +97,13 @@ Item {
         && !sensorFailure
         && Math.max(safeActivity.avgCPUTemp, safeActivity.avgGPUTemp) >= 95
     readonly property bool fixedSensorOverride: hasTelemetrySnapshot
+        && activityMatchesSettings
         && fixedModeEnabled
         && sensorFailure
         && Math.round(safeActivity.target) > safeState.fixedPercentage
         && (safeState.fixedPercentage === 0 || Math.round(safeActivity.target) === 100)
     readonly property bool fixedCriticalOverride: hasTelemetrySnapshot
+        && activityMatchesSettings
         && fixedModeEnabled
         && !sensorFailure
         && safeActivity.target === 100
@@ -147,12 +151,12 @@ Item {
             return isConnecting ? i18n("Connecting") : i18n("Offline")
         }
 
-        if (!hasState) {
-            return i18n("Syncing")
-        }
-
         if (!protocolCompatible) {
             return i18n("Protocol %1", protocolVersion)
+        }
+
+        if (!hasState) {
+            return i18n("Syncing")
         }
 
         if (!fanControlAvailable) {

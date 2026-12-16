@@ -14,6 +14,12 @@ Item {
     readonly property bool isConnecting: socket.status === WebSocket.Connecting
     readonly property bool hasState: latestState != null
     readonly property bool hasActivity: latestActivity != null
+    readonly property string currentSettingsKey: root.latestState !== null
+        ? root.settingsKeyFor(root.latestState)
+        : ""
+    readonly property bool activityMatchesSettings: root.hasActivity
+        && root.hasState
+        && root.activitySettingsKey === root.currentSettingsKey
     readonly property string protocolVersion: receivedProtocolVersion
     readonly property bool protocolCompatible: protocolVersion.length === 0
         || root.supportsProtocolVersion(protocolVersion)
@@ -47,6 +53,7 @@ Item {
     property int requestTimeout: 60000
     property var latestState: null
     property var latestActivity: null
+    property string activitySettingsKey: ""
     property real lastPongTime: 0
     property real lastActivityAt: 0
     property real lastStateAt: 0
@@ -76,10 +83,20 @@ Item {
         return Protocol.supportsProtocolVersion(version)
     }
 
+    function settingsKeyFor(state) {
+        return JSON.stringify([
+            state.cpuFanTable,
+            state.gpuFanTable,
+            state.doFixedSpeed,
+            state.fixedPercentage
+        ])
+    }
+
     function clearCachedData() {
         connectionWatchdog.stop()
         root.latestState = null
         root.latestActivity = null
+        root.activitySettingsKey = ""
         root.lastActivityAt = 0
         root.lastStateAt = 0
         root.lastClockCheckAt = 0
@@ -224,6 +241,7 @@ Item {
             if (!Protocol.isState(data.data)) {
                 root.latestState = null
                 root.latestActivity = null
+                root.activitySettingsKey = ""
                 root.receivedActivityInCurrentPeriod = false
                 root.lastError = root.protocolCompatible
                     ? i18n("The backend sent an invalid state snapshot.")
@@ -255,6 +273,7 @@ Item {
                     || !Protocol.isActivity(data.data)) {
                 return
             }
+            root.activitySettingsKey = root.currentSettingsKey
             root.latestActivity = data.data
             root.lastActivityAt = Date.now()
             root.receivedActivityInCurrentPeriod = true

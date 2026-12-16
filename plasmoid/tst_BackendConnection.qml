@@ -622,6 +622,37 @@ Item {
             compare(fixture.requests[0].kind, "set")
         }
 
+        function test_activitySettingsKeyTracksAcceptedSettings() {
+            fixture.push("fancontrolactivity", {
+                avgCPUTemp: 50, avgGPUTemp: 60, appliedSpeed: 50, target: 50,
+                sensorFailure: false
+            })
+            tryCompare(backend, "hasActivity", true)
+            verify(backend.activityMatchesSettings)
+            const unrelated = fixture.state()
+            unrelated.gpuBoost = true
+            fixture.push("state", unrelated)
+            tryVerify(function () {
+                return backend.latestState.gpuBoost === true
+            })
+            verify(backend.activityMatchesSettings)
+            const changed = fixture.state()
+            changed.fixedPercentage = 30
+            fixture.push("state", changed)
+            tryVerify(function () {
+                return !backend.activityMatchesSettings
+            })
+            verify(backend.hasActivity)
+            fixture.push("fancontrolactivity", {
+                avgCPUTemp: 50, avgGPUTemp: 60, appliedSpeed: 30, target: 30,
+                sensorFailure: false
+            })
+            tryVerify(function () {
+                return backend.activityMatchesSettings
+            })
+            compare(backend.latestActivity.target, 30)
+        }
+
         function test_fanControlLossPreservesTelemetryWithoutMarkingItFresh() {
             fixture.push("fancontrolactivity", {
                 avgCPUTemp: 50, avgGPUTemp: 60, appliedSpeed: 0, target: 100,
