@@ -84,6 +84,18 @@ describe("fan curve row insertion", () => {
     ).toBe(15.3);
   });
 
+  it("keeps inserted fractional speeds between adjacent rows", () => {
+    const inserted = fanTableInsertionSpeed(
+      [
+        ["40", "50.001"],
+        ["41", "50.002"],
+      ],
+      1,
+    );
+    expect(inserted).toBeGreaterThanOrEqual(50.001);
+    expect(inserted).toBeLessThanOrEqual(50.002);
+  });
+
   it("generates unique row IDs even without crypto.randomUUID", () => {
     const first = createFanRowId();
     const second = createFanRowId();

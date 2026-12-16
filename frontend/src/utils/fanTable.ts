@@ -27,7 +27,9 @@ function roundCompact(value: number, min: number, max: number): number {
   if (nearestInt >= min && nearestInt <= max) return nearestInt;
   const oneDecimal = Math.round(value * 10) / 10;
   if (oneDecimal >= min && oneDecimal <= max) return oneDecimal;
-  return Number(clampSpeed(value).toFixed(2));
+  const twoDecimals = Math.round(value * 100) / 100;
+  if (twoDecimals >= min && twoDecimals <= max) return twoDecimals;
+  return value;
 }
 
 export function fanTableInsertionSpeed(
