@@ -111,7 +111,13 @@ PlasmaExtras.Representation {
         && sensorFailure
         && Math.round(safeActivity.target) > safeState.fixedPercentage
         && (safeState.fixedPercentage === 0 || Math.round(safeActivity.target) === 100)
-    readonly property bool fixedOverrideActive: (criticalThermalOverride || fixedSensorOverride)
+    readonly property bool fixedCriticalOverride: hasTelemetrySnapshot
+        && fixedModeEnabled
+        && !sensorFailure
+        && safeActivity.target === 100
+        && safeState.fixedPercentage !== 100
+        && Math.max(safeActivity.avgCPUTemp, safeActivity.avgGPUTemp) >= 90
+    readonly property bool fixedOverrideActive: (criticalThermalOverride || fixedSensorOverride || fixedCriticalOverride)
         && Math.round(safeActivity.target) !== safeState.fixedPercentage
     readonly property bool restartRequired: hasState && safeState.restartRequired === true
     readonly property bool fixedModeEnabled: hasState

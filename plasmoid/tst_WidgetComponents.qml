@@ -287,6 +287,11 @@ Item {
             backend.latestActivity = {avgCPUTemp: 60, avgGPUTemp: 55, appliedSpeed: 100, target: 100, sensorFailure: true}
             compare(item.secondaryText, "Fixed 30% — override 100%")
 
+            // The backend latches emergency until temperatures drop below 90°C,
+            // so the 90–94°C release band must still show the override.
+            backend.latestActivity = {avgCPUTemp: 92, avgGPUTemp: 70, appliedSpeed: 100, target: 100, sensorFailure: false}
+            compare(item.secondaryText, "Fixed 30% — override 100%")
+
             // Ordinary preset or mode updates arriving before the next telemetry
             // tick must not flash a false override label.
             backend.latestState = state({doFixedSpeed: true, fixedPercentage: 70})
@@ -312,6 +317,11 @@ Item {
             verify(fixture.full.fixedOverrideActive)
             verify(modeTile.subtitle.indexOf("override 100%") >= 0)
             verify(hint.text.indexOf("critical temperatures") >= 0)
+
+            backend.latestState = state({doFixedSpeed: true, fixedPercentage: 30})
+            backend.latestActivity = {avgCPUTemp: 92, avgGPUTemp: 70, appliedSpeed: 100, target: 100, sensorFailure: false}
+            verify(fixture.full.fixedOverrideActive)
+            verify(modeTile.subtitle.indexOf("override 100%") >= 0)
 
             backend.latestState = state({doFixedSpeed: true, fixedPercentage: 70})
             backend.latestActivity = {avgCPUTemp: 60, avgGPUTemp: 55, appliedSpeed: 50, target: 50, sensorFailure: false}

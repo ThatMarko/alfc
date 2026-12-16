@@ -99,7 +99,13 @@ Item {
         && sensorFailure
         && Math.round(safeActivity.target) > safeState.fixedPercentage
         && (safeState.fixedPercentage === 0 || Math.round(safeActivity.target) === 100)
-    readonly property bool fixedOverrideActive: (criticalThermalOverride || fixedSensorOverride)
+    readonly property bool fixedCriticalOverride: hasTelemetrySnapshot
+        && fixedModeEnabled
+        && !sensorFailure
+        && safeActivity.target === 100
+        && safeState.fixedPercentage !== 100
+        && Math.max(safeActivity.avgCPUTemp, safeActivity.avgGPUTemp) >= 90
+    readonly property bool fixedOverrideActive: (criticalThermalOverride || fixedSensorOverride || fixedCriticalOverride)
         && Math.round(safeActivity.target) !== safeState.fixedPercentage
     readonly property bool restartRequired: hasState && safeState.restartRequired === true
     readonly property bool showHorizontalPanelDetails: !iconOnly
@@ -162,10 +168,11 @@ Item {
         }
 
         if (fixedModeEnabled) {
-            // The backend can override a fixed preset: at or above 95°C, or
-            // a failed sensor with fixed 0%. Show the commanded target only
-            // for those actual override conditions, not transient mismatches
-            // while a new preset or mode change awaits the next telemetry tick.
+            // The backend can override a fixed preset: at critical temperatures
+            // (including the latched 90-94°C release band), or on sensor failure
+            // (fixed 0% fails hot, or a latched emergency remains at 100%). Show
+            // the commanded target only for those actual override conditions,
+            // not transient mismatches while a preset or mode awaits telemetry.
             if (fixedOverrideActive) {
                 return i18n("Fixed %1% — override %2%",
                     safeState.fixedPercentage, Math.round(safeActivity.target))
