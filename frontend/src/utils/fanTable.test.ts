@@ -38,6 +38,27 @@ describe("fan curve row insertion", () => {
     ).toBeNull();
   });
 
+  it("formats fractional temperature midpoints without floating-point noise", () => {
+    expect(
+      fanTableInsertionTemperature(
+        [
+          ["0.1", "15"],
+          ["0.2", "50"],
+        ],
+        1,
+      ),
+    ).toBe(0.15);
+    expect(
+      fanTableInsertionTemperature(
+        [
+          ["41.1", "15"],
+          ["41.3", "50"],
+        ],
+        1,
+      ),
+    ).toBe(41.2);
+  });
+
   it("disables insertion at zero and into invalid drafts", () => {
     for (const value of ["0", "", " ", "NaN", "Infinity", "-1", "111"]) {
       expect(fanTableInsertionTemperature([[value, "15"]], 0)).toBeNull();

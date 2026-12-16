@@ -15,7 +15,11 @@ export function fanTableInsertionTemperature(
   if (!Number.isFinite(previous) || previous < 0 || previous >= current)
     return null;
   const midpoint = previous + (current - previous) / 2;
-  return midpoint > previous && midpoint < current ? midpoint : null;
+  if (!(midpoint > previous && midpoint < current)) return null;
+  // Prefer a compact decimal when it still stays strictly between the rows;
+  // otherwise keep the exact representable midpoint.
+  const compact = Number(midpoint.toPrecision(15));
+  return compact > previous && compact < current ? compact : midpoint;
 }
 
 function clampSpeed(value: number): number {
