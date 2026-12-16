@@ -1329,6 +1329,8 @@ exit 0
       const fixtureFiles = [
         "server/dist/alfc.exe",
         "server/native/windows/wmidll/WmiDll.dll",
+        "server/native/windows/cpuoc-dotnet/CPUOC.dll",
+        "server/native/windows/IntelOverclockingSDK.dll",
         "frontend/build/index.html",
         "alfc.config.json",
         "WinSW-x64.exe",
@@ -1380,6 +1382,15 @@ exit 0
       expect(await readFile(path.join(stage, "WinSW-LICENSE.txt"))).toEqual(
         await readFile(path.join(import.meta.dirname, "WinSW-LICENSE.txt")),
       );
+      expect(await readFile(path.join(stage, "WmiDll.dll"), "utf8")).toBe(
+        "server/native/windows/wmidll/WmiDll.dll",
+      );
+      await expect(stat(path.join(stage, "CPUOC.dll"))).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+      await expect(
+        stat(path.join(stage, "IntelOverclockingSDK.dll")),
+      ).rejects.toMatchObject({ code: "ENOENT" });
       expect(await readFile(path.join(stage, "LICENSE"))).toEqual(
         await readFile(path.join(repositoryRoot, "LICENSE")),
       );
