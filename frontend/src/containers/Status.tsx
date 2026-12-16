@@ -25,9 +25,19 @@ export function Status({ disabled }: { disabled: boolean }) {
     null,
   );
   const [thermalLatched, setThermalLatched] = useState(false);
+  const settingsKey = state
+    ? JSON.stringify([
+        state.cpuFanTable,
+        state.gpuFanTable,
+        state.doFixedSpeed,
+        state.fixedPercentage,
+      ])
+    : "";
+  const [activitySettingsKey, setActivitySettingsKey] = useState("");
 
   if (readings !== lastReadings) {
     setLastReadings(readings);
+    setActivitySettingsKey(settingsKey);
     if (!readings || sensorFailure) {
       if (thermalLatched) setThermalLatched(false);
     } else {
@@ -77,7 +87,8 @@ export function Status({ disabled }: { disabled: boolean }) {
     maxTemp >= CRITICAL_RELEASE_C &&
     readings.target === 100 &&
     expectedNormalTarget !== null &&
-    expectedNormalTarget < 100;
+    expectedNormalTarget < 100 &&
+    activitySettingsKey === settingsKey;
 
   const criticalThermalOverride =
     readings !== null &&

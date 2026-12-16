@@ -1141,6 +1141,74 @@ test("fractional normal target near 100% is not reported as a critical override"
   expect(server.errors).toEqual([]);
 });
 
+test("state changes do not infer a critical override from older activity", async ({
+  page,
+}) => {
+  const server = await backend(page, {
+    cpuFanTable: [
+      [40, 15],
+      [90, 100],
+    ],
+    gpuFanTable: [
+      [40, 15],
+      [90, 100],
+    ],
+  });
+  server.send({
+    kind: "fancontrolactivity",
+    data: {
+      appliedSpeed: 100,
+      avgCPUTemp: 92,
+      avgGPUTemp: 70,
+      target: 100,
+      sensorFailure: false,
+    },
+  });
+  await expect(
+    page.getByText(/Critical (temperature|thermal override)/),
+  ).toHaveCount(0);
+  server.push({
+    cpuFanTable: [
+      [40, 15],
+      [90, 85],
+    ],
+    gpuFanTable: [
+      [40, 15],
+      [90, 85],
+    ],
+  });
+  await expect(page.getByLabel("CPU temperature for row 2")).toHaveValue("90");
+  await expect(
+    page.getByText(/Critical (temperature|thermal override)/),
+  ).toHaveCount(0);
+  server.send({
+    kind: "fancontrolactivity",
+    data: {
+      appliedSpeed: 85,
+      avgCPUTemp: 92,
+      avgGPUTemp: 70,
+      target: 85,
+      sensorFailure: false,
+    },
+  });
+  server.send({
+    kind: "fancontrolactivity",
+    data: {
+      appliedSpeed: 100,
+      avgCPUTemp: 92,
+      avgGPUTemp: 70,
+      target: 100,
+      sensorFailure: false,
+    },
+  });
+  await expect(
+    page.getByText(
+      "Critical thermal override active until temperatures drop below 90°C. Fans remain at 100% emergency speed.",
+    ),
+  ).toBeVisible();
+  expect(server.errors).toEqual([]);
+});
+
 test("sensor failure alert names the fail-hot policy", async ({ page }) => {
   const server = await backend(page);
   server.send({
