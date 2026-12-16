@@ -530,6 +530,9 @@ Item {
             compare(component("WidgetSettings", {}).warningTemp, 50)
             fixture.shell.api.configuration.warningTemp = 200
             compare(component("WidgetSettings", {}).warningTemp, 110)
+            // Restore the valid value before flushing; the out-of-range writes
+            // above only test read-side clamping and must not be persisted.
+            fixture.shell.api.configuration.warningTemp = config.cfg_warningTemp
             verify(settings.compactShowIcon)
             // Settings batches notified-property writes; sync alone flushes
             // QSettings, not the still-pending property-write timer.
