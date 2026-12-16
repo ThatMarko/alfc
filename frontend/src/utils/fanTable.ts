@@ -39,10 +39,13 @@ export function fanTableInsertionSpeed(
   const currentRaw = table[row]?.[1]?.trim() ?? "";
   const current = currentRaw === "" ? Number.NaN : Number(currentRaw);
   const clampedCurrent = Number.isFinite(current) ? clampSpeed(current) : 0;
-  if (row === 0) return roundCompact(clampedCurrent, 0, 100);
+  // Inserting before the first row must not produce a speed higher than the
+  // existing first row, which would make the draft decrease as temperature rises.
+  if (row === 0) return roundCompact(clampedCurrent, 0, clampedCurrent);
   const previousRaw = table[row - 1]?.[1]?.trim() ?? "";
   const previous = previousRaw === "" ? Number.NaN : Number(previousRaw);
-  if (!Number.isFinite(previous)) return roundCompact(clampedCurrent, 0, 100);
+  if (!Number.isFinite(previous))
+    return roundCompact(clampedCurrent, 0, clampedCurrent);
   const clampedPrevious = clampSpeed(previous);
   const low = Math.min(clampedPrevious, clampedCurrent);
   const high = Math.max(clampedPrevious, clampedCurrent);

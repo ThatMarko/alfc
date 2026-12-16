@@ -96,6 +96,16 @@ describe("fan curve row insertion", () => {
     expect(inserted).toBeLessThanOrEqual(50.002);
   });
 
+  it("does not round a row-zero insertion above the current fractional speed", () => {
+    const table: [string, string][] = [
+      ["40", "15.5"],
+      ["83", "50"],
+    ];
+    const inserted = fanTableInsertionSpeed(table, 0);
+    expect(inserted).toBeGreaterThanOrEqual(0);
+    expect(inserted).toBeLessThanOrEqual(15.5);
+  });
+
   it("generates unique row IDs even without crypto.randomUUID", () => {
     const first = createFanRowId();
     const second = createFanRowId();
