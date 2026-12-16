@@ -75,7 +75,7 @@ export function Status({ disabled }: { disabled: boolean }) {
     !disabled &&
     maxTemp !== null &&
     maxTemp >= CRITICAL_RELEASE_C &&
-    Math.round(readings.target) === 100 &&
+    readings.target === 100 &&
     expectedNormalTarget !== null &&
     expectedNormalTarget < 100;
 

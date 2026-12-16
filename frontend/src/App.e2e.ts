@@ -1063,6 +1063,37 @@ test("critical temperature override latches across 95°C to <90°C hysteresis in
   expect(server.errors).toEqual([]);
 });
 
+test("fractional normal target near 100% is not reported as a critical override", async ({
+  page,
+}) => {
+  const server = await backend(page, {
+    cpuFanTable: [
+      [40, 15],
+      [88, 99.6],
+    ],
+    gpuFanTable: [
+      [40, 15],
+      [83, 99.6],
+    ],
+  });
+  server.send({
+    kind: "fancontrolactivity",
+    data: {
+      appliedSpeed: 99.6,
+      avgCPUTemp: 90,
+      avgGPUTemp: 70,
+      target: 99.6,
+      sensorFailure: false,
+    },
+  });
+  await expect(page.getByText("Live", { exact: true })).toBeVisible();
+  await expect(page.getByText("Current target")).toBeVisible();
+  await expect(
+    page.getByText(/Critical (temperature|thermal override)/),
+  ).toHaveCount(0);
+  expect(server.errors).toEqual([]);
+});
+
 test("sensor failure alert names the fail-hot policy", async ({ page }) => {
   const server = await backend(page);
   server.send({
