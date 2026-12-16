@@ -6,6 +6,8 @@ on:
   # All pull requests, not just ones targeting master — stacked feature
   # branches get the same checks (including the Windows WmiDll build).
   pull_request:
+  # Release tags call this workflow so publish waits for every CI tier.
+  workflow_call:
 
 permissions:
   contents: read

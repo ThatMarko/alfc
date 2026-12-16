@@ -64,21 +64,42 @@ function reportNativeFailure(channel: "wmi" | "cpuoc", error: Error) {
 
 acpiModule.onHardwareFailure?.(reportNativeFailure);
 
-let acpiCallQueue: Promise<void> = Promise.resolve();
-let cpuCallQueue: Promise<void> = Promise.resolve();
 let servicesClosed = false;
 
+function createSerialQueue({ rejectQueuedAfterClose = false } = {}) {
+  let tail: Promise<void> = Promise.resolve();
+  return {
+    enqueue<T>(operation: () => Promise<T>) {
+      if (servicesClosed)
+        return Promise.reject(new Error("Native services are closed"));
+      const run = rejectQueuedAfterClose
+        ? () => {
+            // Shutdown may begin while an earlier optional tuning operation is
+            // still running. Do not start another queued hardware mutation.
+            if (servicesClosed) throw new Error("Native services are closed");
+            return operation();
+          }
+        : operation;
+      const result = tail.then(run, run);
+      tail = result.then(
+        () => undefined,
+        () => undefined,
+      );
+      return result;
+    },
+    drained() {
+      return tail;
+    },
+  };
+}
+
+const acpiCallQueue = createSerialQueue();
+const cpuCallQueue = createSerialQueue({ rejectQueuedAfterClose: true });
+
 function enqueueAcpiCall<T>(operation: () => Promise<T>) {
-  if (servicesClosed)
-    return Promise.reject(new Error("Native services are closed"));
   // Linux shares /proc/acpi/call; Windows COM and DLL state has thread affinity.
   // Keep fan operations ordered; independent CPU work uses its own queue.
-  const result = acpiCallQueue.then(operation, operation);
-  acpiCallQueue = result.then(
-    () => undefined,
-    () => undefined,
-  );
-  return result;
+  return acpiCallQueue.enqueue(operation);
 }
 
 function getCall(methodId: string, methodName: string, args?: Args) {
@@ -107,26 +128,13 @@ function tune(pl1 = state.pl1, pl2 = state.pl2) {
 }
 
 function enqueueCpuCall<T>(operation: () => Promise<T>) {
-  if (servicesClosed)
-    return Promise.reject(new Error("Native services are closed"));
-  const run = () => {
-    // Shutdown may begin while an earlier optional tuning operation is still
-    // running. Do not start another queued hardware mutation afterwards.
-    if (servicesClosed) throw new Error("Native services are closed");
-    return operation();
-  };
-  const result = cpuCallQueue.then(run, run);
-  cpuCallQueue = result.then(
-    () => undefined,
-    () => undefined,
-  );
-  return result;
+  return cpuCallQueue.enqueue(operation);
 }
 
 function drainNativeCalls() {
   // Optional CPU tuning must never delay the handoff of fan control to BIOS.
   // CPU cleanup cancels parent requests and leaves its Native AOT worker rooted.
-  return acpiCallQueue;
+  return acpiCallQueue.drained();
 }
 
 // When these services are experiencing problems, it might lead to freezing that prevents logs from being written.
@@ -144,10 +152,11 @@ async function initNativeServices(shouldStop = () => false) {
 
   if (typeof acpiModule.isAvailable === "function") {
     try {
-      state.isFanControlAvailable = await acpiModule.isAvailable();
-      backendAvailable = state.isFanControlAvailable;
+      const available = await acpiModule.isAvailable();
       if (shouldStop()) return;
-      if (!state.isFanControlAvailable) {
+      state.isFanControlAvailable = available;
+      backendAvailable = available;
+      if (!available) {
         console.warn("[Native] Fan control backend is not available.");
       }
     } catch (e) {

@@ -10,6 +10,23 @@ Source paths below are relative to the repository root. They are written as
 code rather than links because release archives and installed package
 documentation contain the Markdown guides, not the source tree.
 
+## Contents
+
+- [The short version](#the-short-version)
+- [Deployment](#deployment)
+- [Components](#components)
+- [Three different facts: saved, commanded, measured](#three-different-facts-saved-commanded-measured)
+- [Tracing a setting from client to firmware](#tracing-a-setting-from-client-to-firmware)
+- [Startup and readiness](#startup-and-readiness)
+- [Shutdown and BIOS handoff](#shutdown-and-bios-handoff)
+- [Fan control in brief](#fan-control-in-brief)
+- [Persistence and paths](#persistence-and-paths)
+- [Trust boundary](#trust-boundary)
+- [Build and release outputs](#build-and-release-outputs)
+- [Testing without hardware](#testing-without-hardware)
+
+[Back to top](#contents)
+
 ## The short version
 
 ALFC is one privileged backend process plus optional unprivileged clients.
@@ -29,6 +46,8 @@ Every client talks to the same backend through one local WebSocket endpoint,
 `/ws` on port 5522. Clients never touch hardware themselves, and the backend
 never trusts a client's idea of the current state: it validates each request,
 applies it in order, and broadcasts the resulting state to every client.
+
+[Back to top](#contents)
 
 ## Deployment
 
@@ -87,20 +106,22 @@ Nothing listens on a LAN address. Remote access and reverse proxies are
 unsupported: the WebSocket API has no login, and the browser origin check
 described under [Trust boundary](#trust-boundary) is not authentication.
 
+[Back to top](#contents)
+
 ## Components
 
-| Component                 | Responsibility                                                                                            | Inputs → outputs                                                                            | Depends on                                                                     | State and configuration                                                          | When it fails                                                                                                                                                  |
-| ------------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Entry point and lifecycle | Permission check, listener startup, hardware initialization, readiness, signal handling, bounded shutdown | Process start and signals → ready listeners, exit code                                      | Every backend module                                                           | Readiness and shutdown flags in memory                                           | Missing elevation exits before listening. Startup errors trigger the normal shutdown path, which attempts BIOS restoration once hardware setup has begun.      |
-| Listeners and HTTP        | Bind `127.0.0.1:5522` and optionally `[::1]:5522`; serve web UI files; accept `/ws` upgrades              | HTTP requests → static files, WebSocket upgrades, 403/405/503 responses                     | Bun's HTTP server                                                              | None                                                                             | A busy port stops startup before any hardware call, so a second copy cannot disturb a running one.                                                             |
-| WebSocket handler         | Decode JSON, queue requests in arrival order, validate kinds and payloads, reply and broadcast            | Client JSON → `success`/`error` replies, `state` broadcasts, `fancontrolactivity` telemetry | Shared validation in `common/`, state module, fan controller, native boundary  | At most 64 requests queued or executing across all clients                       | Messages over 64 KiB close the socket; invalid input gets an error reply. A full queue answers `BUSY`. A client with 1 MiB of unsent output is disconnected.   |
-| Settings state            | Hold the authoritative settings and save them in order                                                    | Accepted mutations → in-memory state, atomic file write                                     | `common/validation.ts`                                                         | `alfc.config.json`; capability flags are memory-only                             | An invalid or unreadable file falls back to built-in defaults. A failed save keeps the new setting active and tells the client it was not saved.               |
-| Fan controller            | Run the automatic curve or fixed speed, publish telemetry, hand control back to the BIOS on shutdown      | Settings and temperature readings → paired fan writes, telemetry                            | Native boundary                                                                | Ramp history and last confirmed output in memory                                 | Failed sensor reads in automatic mode command the highest configured speed. A failed write marks output unconfirmed. Losing the native channel stops the loop. |
-| Native boundary           | Serialize hardware calls, detect capabilities independently, isolate Windows FFI in workers               | Method calls → numeric results or errors; capability flags                                  | Linux `acpi_call` and sysfs, or Windows `WmiDll.dll` and an optional CPUOC DLL | Capability flags and `restartRequired` in memory                                 | Each capability is probed separately. A permanently failed channel disables only the features it serves and sets `restartRequired`.                            |
-| Web UI                    | Dashboard for all settings, telemetry and raw diagnostics                                                 | Backend snapshots and telemetry → user commands with request IDs                            | A running backend; a modern browser                                            | Last validated snapshot and unsaved edits in the browser tab                     | Shows connecting, reconnecting, stale or invalid states. Disables writes until a fresh snapshot arrives. Never resends interrupted commands.                   |
-| Plasma widget             | Panel, tray and desktop client with the primary controls                                                  | Same protocol as the web UI                                                                 | Plasma 6, Qt WebSockets QML, a running backend                                 | Widget settings in the user's Plasma configuration                               | Same rules as the web UI. Removing or breaking the widget does not affect the backend.                                                                         |
-| Omarchy module            | Read-only status in the Omarchy bar, plus a launcher for the web UI                                       | Snapshots and telemetry → status label; click → browser                                     | Omarchy 4.0.4/4.5.0 Quickshell, Qt WebSockets QML, a running backend           | Files in `~/.config/omarchy/bar/modules/alfc/`; user-added entry in `shell.json` | Shows offline, stale or error states. It sends no hardware commands, so its failure cannot change fan behavior.                                                |
-| Service wrappers          | Start the backend at boot and stop it within a time limit                                                 | Service manager events → process start/stop                                                 | systemd or OpenRC on Linux; WinSW and the Windows Service Control Manager      | Unit/registration files; Windows wrapper logs beside the executable              | A failed stop makes install or uninstall abort without replacing files.                                                                                        |
+| Component                 | Responsibility                                                                                            | Inputs → outputs                                                                            | Depends on                                                                     | State and configuration                                                          | When it fails                                                                                                                                                                                                                                                  |
+| ------------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Entry point and lifecycle | Permission check, listener startup, hardware initialization, readiness, signal handling, bounded shutdown | Process start and signals → ready listeners, exit code                                      | Every backend module                                                           | Readiness and shutdown flags in memory                                           | Missing elevation exits before listening. Startup errors trigger the normal shutdown path, which attempts BIOS restoration once hardware setup has begun.                                                                                                      |
+| Listeners and HTTP        | Bind `127.0.0.1:5522` and optionally `[::1]:5522`; serve web UI files; accept `/ws` upgrades              | HTTP requests → static files, WebSocket upgrades, 403/405/503 responses                     | Bun's HTTP server                                                              | None                                                                             | A busy port stops startup before any hardware call, so a second copy cannot disturb a running one.                                                                                                                                                             |
+| WebSocket handler         | Decode JSON, queue requests in arrival order, validate kinds and payloads, reply and broadcast            | Client JSON → `success`/`error` replies, `state` broadcasts, `fancontrolactivity` telemetry | Shared validation in `common/`, state module, fan controller, native boundary  | At most 64 requests queued or executing across all clients                       | Messages over 64 KiB close the socket; invalid input gets an error reply. A full queue answers `BUSY`. A client with 1 MiB of unsent output is disconnected.                                                                                                   |
+| Settings state            | Hold the authoritative settings and save them in order                                                    | Accepted mutations → in-memory state, atomic file write                                     | `common/validation.ts`                                                         | `alfc.config.json`; capability flags are memory-only                             | An unreadable or non-object file uses built-in defaults; invalid field groups in a parseable file reset to safe defaults while valid groups remain (PL1/PL2 reset together). A failed save keeps the new setting active and tells the client it was not saved. |
+| Fan controller            | Run the automatic curve or fixed speed, publish telemetry, hand control back to the BIOS on shutdown      | Settings and temperature readings → paired fan writes, telemetry                            | Native boundary                                                                | Ramp history and last confirmed output in memory                                 | Failed sensor reads in automatic mode command the highest configured speed. A failed write marks output unconfirmed. Losing the native channel stops the loop.                                                                                                 |
+| Native boundary           | Serialize hardware calls, detect capabilities independently, isolate Windows FFI in workers               | Method calls → numeric results or errors; capability flags                                  | Linux `acpi_call` and sysfs, or Windows `WmiDll.dll` and an optional CPUOC DLL | Capability flags and `restartRequired` in memory                                 | Each capability is probed separately. A permanently failed channel disables only the features it serves and sets `restartRequired`.                                                                                                                            |
+| Web UI                    | Dashboard for all settings, telemetry and raw diagnostics                                                 | Backend snapshots and telemetry → user commands with request IDs                            | A running backend; a modern browser                                            | Last validated snapshot and unsaved edits in the browser tab                     | Shows connecting, reconnecting, stale or invalid states. Disables writes until a fresh snapshot arrives. Never resends interrupted commands.                                                                                                                   |
+| Plasma widget             | Panel, tray and desktop client with the primary controls                                                  | Same protocol as the web UI                                                                 | Plasma 6, Qt WebSockets QML, a running backend                                 | Widget settings in the user's Plasma configuration                               | Same rules as the web UI. Removing or breaking the widget does not affect the backend.                                                                                                                                                                         |
+| Omarchy module            | Read-only status in the Omarchy bar, plus a launcher for the web UI                                       | Snapshots and telemetry → status label; click → browser                                     | Omarchy 4.0.4–4.6.0 Quickshell, Qt WebSockets QML, a running backend           | Files in `~/.config/omarchy/bar/modules/alfc/`; user-added entry in `shell.json` | Shows offline, stale or error states. It sends no hardware commands, so its failure cannot change fan behavior.                                                                                                                                                |
+| Service wrappers          | Start the backend at boot and stop it within a time limit                                                 | Service manager events → process start/stop                                                 | systemd or OpenRC on Linux; WinSW and the Windows Service Control Manager      | Unit/registration files; Windows wrapper logs beside the executable              | A failed stop makes install or uninstall abort without replacing files.                                                                                                                                                                                        |
 
 ### Where the code lives
 
@@ -127,6 +148,8 @@ described under [Trust boundary](#trust-boundary) is not authentication.
 Nested contributor notes in `server/AGENTS.md`, `server/native/AGENTS.md` and
 `bootstrap/AGENTS.md` record the detailed contracts for those areas.
 
+[Back to top](#contents)
+
 ## Three different facts: saved, commanded, measured
 
 ALFC keeps three kinds of information apart. Mixing them up is the most common
@@ -141,6 +164,8 @@ way to misread the UI.
 A "success" reply to a fan-curve change therefore means the backend validated
 and accepted the curve (and, in production, saved it). It does not mean a fan
 changed speed.
+
+[Back to top](#contents)
 
 ## Tracing a setting from client to firmware
 
@@ -194,11 +219,10 @@ Step by step:
    writes.
 4. **Validation, capability and range checks.** Inside the queue,
    `handleMessage` checks the message kind, payload shape, capability flag
-   and value ranges before touching hardware. Fan tables use
-   `common/validation.ts`; the whole-number range for fixed percentage
-   (0–100) is checked in the handler itself, and power limits (PL1 15–115 W,
-   PL2 15–150 W, PL1 ≤ PL2) are checked by `validatePowerLimits` in
-   `common/validation.ts`.
+   and value ranges before touching hardware. Fan tables, the whole-number
+   fixed-percentage range (0–100), and power limits (PL1 15–115 W,
+   PL2 15–150 W, PL1 ≤ PL2) are validated by helpers in
+   `common/validation.ts` (`validateFixedPercentage`, `validatePowerLimits`).
    `common/validation.ts` also checks the saved file at startup and, through
    `common/protocol.ts` and the widget's `Protocol.js` copy, every incoming
    snapshot in the clients. The editors check input before sending.
@@ -224,11 +248,13 @@ the client reports the action as unconfirmed and does **not** resend it,
 because the hardware may already have applied it. The wire format, error codes
 and limits are specified in [common/PROTOCOL.md](common/PROTOCOL.md).
 
+[Back to top](#contents)
+
 ## Startup and readiness
 
 ```mermaid
 flowchart TD
-  start(["Process starts"]) --> load["Load alfc.config.json<br/>invalid or missing: use defaults"]
+  start(["Process starts"]) --> load["Load alfc.config.json<br/>parseable: preserve valid fields<br/>else: use defaults"]
   load --> signals["Register shutdown handlers"]
   signals --> elevated{"Running as root /<br/>Administrator?"}
   elevated -- no --> exitNote["Print 'needs elevated privileges'<br/>exit 1, no hardware touched"]
@@ -249,8 +275,10 @@ Key points:
   the IPv6 loopback address is missing from the system, ALFC continues on IPv4
   only. If IPv6 exists but its port is busy, startup fails rather than leaving
   clients connected to two different services.
-- **HTTP 503 until ready.** While hardware initializes, page loads and
-  WebSocket upgrades receive `503 Service Unavailable`. Clients keep retrying.
+- **HTTP 503 until ready.** While hardware initializes, fresh page loads and
+  WebSocket upgrades receive a plain `503 Service Unavailable`; reload the page
+  after `Start finished`. Already-loaded WebSocket clients retry their
+  connections.
 - **Capabilities are independent.** Fan control, CPU tuning and GPU boost are
   each probed and reported separately. On Linux, fan control needs
   `/proc/acpi/call`; CPU tuning needs a writable, enabled Intel RAPL package
@@ -271,6 +299,8 @@ the session and startup continues to CPU and GPU setup. When the handoff
 also fails, startup is aborted so the shutdown path retries it, rather than
 leaving fans in an unmonitored manual mode.
 
+[Back to top](#contents)
+
 ## Shutdown and BIOS handoff
 
 ```mermaid
@@ -286,18 +316,20 @@ flowchart TD
 
 - Both BIOS commands (`SetFixedFanStatus 0` and `SetAutoFanStatus 1`) are
   attempted even if earlier steps failed.
-- The whole sequence has a hard 12-second deadline. systemd, OpenRC and WinSW
+- The whole sequence has a hard 13-second deadline. systemd, OpenRC and WinSW
   allow 15 seconds before force-killing the process.
 - A hung firmware or driver call cannot be cancelled. If the handoff fails or
   times out, the log says so. Forced termination can leave the last manual fan
   command in effect; start ALFC again and stop it normally to retry the
   handoff.
 
+[Back to top](#contents)
+
 ## Fan control in brief
 
-- Automatic mode reads temperatures several times per two-second cycle,
-  looks up the CPU and GPU curves, and applies the **higher** target to both
-  fans with one paired write.
+- Automatic mode samples temperatures three times near the start of each
+  two-second cycle, averages them, looks up the CPU and GPU curves, and applies
+  the **higher** target to both fans with one paired write.
 - Curves are threshold steps, not interpolation: each point's speed applies
   from its temperature up to the next point. Temperatures below the first
   point use the first point's speed.
@@ -308,31 +340,41 @@ flowchart TD
   applies the new curve target on the next cycle without ramping.
 - Until the first valid reading arrives, automatic mode uses the highest speed
   in the curves. If sensor reads fail, automatic mode commands the highest
-  configured speed and fixed mode keeps its configured speed.
+  configured speed and fixed mode keeps a positive configured speed; fixed 0%
+  follows the fail-hot rule below.
 - Two emergency behaviors override the curves. If temperature sensors fail, a
   fixed target of 0% fails hot to the highest configured target, at least 80%,
   instead of holding the fans stopped. At or above 95°C on either sensor, the
-  controller commands full speed immediately in both modes, whatever the active
-  curve or fixed target is.
+  controller latches full speed immediately in both modes, whatever the active
+  curve or fixed target is, and releases only after healthy readings fall below
+  90°C.
 - Fixed mode applies the configured percentage. Saving a fixed percentage while
   in automatic mode stores it without switching modes.
 - A manual fan command resets the ramp history, including a quick
-  fixed-to-automatic switch between samples.
+  fixed-to-automatic switch between samples. A manual write that times out
+  leaves output unconfirmed (`appliedSpeed: null`); an expired write still
+  queued behind a stalled native call is discarded before reaching hardware,
+  and at most two manual writes may remain unresolved while recovery telemetry
+  keeps running.
 - Every five minutes the controller reasserts its manual fan mode, so firmware
   that silently reverts is brought back under control.
 
+[Back to top](#contents)
+
 ## Persistence and paths
 
-| Running as                                        | Config file                              | Web UI files                       | Saves settings? |
-| ------------------------------------------------- | ---------------------------------------- | ---------------------------------- | --------------- |
-| Packaged executable (`alfc` / `alfc.exe`)         | `alfc.config.json` beside the executable | `frontend/` beside the executable  | Yes             |
-| Source with `NODE_ENV=production`                 | Repository `alfc.config.json`            | `frontend/build/` (build it first) | Yes             |
-| Source development (`bun run --cwd server start`) | Repository `alfc.config.json`            | Not served; use Vite on port 3000  | No              |
+| Running as                                        | Config file                                                     | Web UI files                       | Saves settings? |
+| ------------------------------------------------- | --------------------------------------------------------------- | ---------------------------------- | --------------- |
+| Packaged executable (`alfc` / `alfc.exe`)         | `alfc.config.json` beside the executable, or `ALFC_CONFIG_PATH` | `frontend/` beside the executable  | Yes             |
+| Source with `NODE_ENV=production`                 | Repository `alfc.config.json`                                   | `frontend/build/` (build it first) | Yes             |
+| Source development (`bun run --cwd server start`) | Repository `alfc.config.json`                                   | Not served; use Vite on port 3000  | No              |
 
 The code decides between packaged and source paths by checking whether it is
 running as a compiled Bun executable (`server/utils/consts.ts`), not from
 `NODE_ENV`. `NODE_ENV` only selects development behavior. The service files and
-`run.sh`/`run.bat` set `NODE_ENV=production`.
+`run.sh`/`run.bat` set `NODE_ENV=production`. See
+[CONFIGURATION.md](CONFIGURATION.md) for field constraints, reset rules,
+atomic-save details, and backup/restore.
 
 Only the seven settings fields are saved. Capability flags
 (`isFanControlAvailable`, `isGpuBoostAvailable`, `isCpuTuningAvailable`) and
@@ -342,11 +384,13 @@ created with mode `0600`; saves to an existing file keep its permissions.
 
 Typical installed locations:
 
-| Installation                | Executable and config                                            |
-| --------------------------- | ---------------------------------------------------------------- |
-| Manual Linux (`install.sh`) | `/opt/alfc/`                                                     |
-| Arch package (template)     | `/usr/lib/alfc/`                                                 |
-| Windows                     | The folder where you extracted the release and ran `install.bat` |
+| Installation                                    | Executable and config                                                                                                                            |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Manual Linux (`install.sh`)                     | Executable, scripts and resources in `/opt/alfc/`; config beside it (`/opt/alfc/alfc.config.json`)                                               |
+| Arch package template (`alfc-bin`, unpublished) | Executable and resources in `/usr/lib/alfc/`; config in `/etc/alfc/alfc.config.json` via `ALFC_CONFIG_PATH` (see [aur/README.md](aur/README.md)) |
+| Windows                                         | The folder where you extracted the release and ran `install.bat`                                                                                 |
+
+[Back to top](#contents)
 
 ## Trust boundary
 
@@ -354,12 +398,12 @@ Typical installed locations:
   process that can reach `127.0.0.1:5522` or `[::1]:5522`.
 - Browser WebSocket connections must come from a loopback `http`/`https`
   origin (`localhost`, `127.0.0.1` or `[::1]`) on port `5522` (`5522` or `3000`
-  in development). Every request must also carry a loopback `Host` header, which
-  blocks DNS-rebinding names that resolve to the loopback address. This stops
-  ordinary websites, and pages served by another local web server on a different
-  port, from driving the API through your browser. It is **not**
-  authentication: native programs send no origin and are accepted, and any
-  other service hosted on an allowed loopback origin is trusted too.
+  in development). Browser requests must also carry a loopback `Host` header,
+  which blocks DNS-rebinding names that resolve to the loopback address. This
+  stops ordinary websites, and pages served by another local web server on a
+  different port, from driving the API through your browser. It is **not**
+  authentication: native programs send no origin or Host and are accepted, and
+  any other service hosted on an allowed loopback origin is trusted too.
 - Protect the installation directory and `alfc.config.json` from unprivileged
   modification; the backend executes and loads them as root/Administrator.
 - Raw diagnostics in the web UI can call firmware methods directly. Setters
@@ -368,12 +412,15 @@ Typical installed locations:
 See [SECURITY.md](SECURITY.md) for reporting and the full list of trust
 boundaries.
 
+[Back to top](#contents)
+
 ## Build and release outputs
 
 `bun run build` compiles the frontend and a standalone backend executable that
 embeds Bun. End users never install Bun or Node. The root `build.sh` (Linux) and
 `build.bat` (Windows) assemble a complete release folder. The tag-driven
-release workflow builds the published archives. Each archive contains:
+release workflow builds the release archives and creates a draft GitHub Release
+for review and publication. Each archive contains:
 
 - the executable (`alfc` or `alfc.exe`), `frontend/`, and the default
   `alfc.config.json`;
@@ -387,7 +434,11 @@ release workflow builds the published archives. Each archive contains:
 
 A separate `org.kde.alfc.plasmoid` release asset packages the widget alone.
 
-[RELEASING.md](RELEASING.md) covers the release process and its manual gates.
+[RELEASING.md](RELEASING.md) covers the release process and its manual gates;
+[VERIFYING_RELEASES.md](VERIFYING_RELEASES.md) covers user checksum
+verification, archive inspection, and rollback.
+
+[Back to top](#contents)
 
 ## Testing without hardware
 
@@ -405,9 +456,12 @@ Production `server/permissions.ts` is never weakened. Unit tests mock the
 native boundary; subprocess suites that run without root bundle a disposable
 copy that stubs the permission, state and native modules together. [CONTRIBUTING.md](CONTRIBUTING.md) lists the
 commands, and [integration/README.md](https://github.com/ThatMarko/alfc/blob/master/integration/README.md)
-describes the cross-client tier.
+describes the cross-client tier. [TESTING.md](TESTING.md) maps every tier,
+command, and evidence limit.
 
 Physical laptop behavior, real Windows UAC/SCM integration, and full Plasma and
 Omarchy sessions are manual release gates. Historical results are recorded in
 [MAINTENANCE_REVIEW.md](MAINTENANCE_REVIEW.md) and
 [PORTING_REVIEW.md](PORTING_REVIEW.md).
+
+[Back to top](#contents)

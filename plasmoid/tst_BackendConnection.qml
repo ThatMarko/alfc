@@ -279,6 +279,16 @@ Item {
             compare(Object.keys(backend.pendingRequests).length, 0)
         }
 
+        function test_reconnectClearsStaleLocalRequestError() {
+            const rejected = backend.applyTune(0, 100)
+            tryCompare(finished, "count", 1)
+            compare(finished.signalArguments[0][0], rejected)
+            verify(backend.lastRequestError.indexOf("PL1") >= 0)
+            backend.reconnect()
+            compare(backend.lastRequestError, "")
+            tryCompare(backend, "ready", true, 4000)
+        }
+
         function test_reconnectRetainsBackoffAfterManualRetry() {
             server.accept = false
             backend.reconnect()
@@ -308,9 +318,11 @@ Item {
             tryVerify(function () { return alfcSilentHandshakeProbe.connections > attempt + 1 }, 2000)
             // Watchdog retries must back off exponentially rather than resetting to 100ms.
             verify(backend.reconnectDelay > backend.initialReconnectDelay)
+            const subscriptionsBefore = fixture.subscriptions
             backend.serverUrl = String(server.url)
             tryCompare(backend, "ready", true, 4000)
             compare(backend.reconnectDelay, backend.initialReconnectDelay)
+            tryVerify(function () { return fixture.subscriptions > subscriptionsBefore }, 2000)
             const subscriptions = fixture.subscriptions
             wait(300)
             compare(fixture.subscriptions, subscriptions)
@@ -608,6 +620,37 @@ Item {
             backend.setGpuBoost(true)
             tryVerify(function () { return fixture.requests.length === 1 })
             compare(fixture.requests[0].kind, "set")
+        }
+
+        function test_activitySettingsKeyTracksAcceptedSettings() {
+            fixture.push("fancontrolactivity", {
+                avgCPUTemp: 50, avgGPUTemp: 60, appliedSpeed: 50, target: 50,
+                sensorFailure: false
+            })
+            tryCompare(backend, "hasActivity", true)
+            verify(backend.activityMatchesSettings)
+            const unrelated = fixture.state()
+            unrelated.gpuBoost = true
+            fixture.push("state", unrelated)
+            tryVerify(function () {
+                return backend.latestState.gpuBoost === true
+            })
+            verify(backend.activityMatchesSettings)
+            const changed = fixture.state()
+            changed.fixedPercentage = 30
+            fixture.push("state", changed)
+            tryVerify(function () {
+                return !backend.activityMatchesSettings
+            })
+            verify(backend.hasActivity)
+            fixture.push("fancontrolactivity", {
+                avgCPUTemp: 50, avgGPUTemp: 60, appliedSpeed: 30, target: 30,
+                sensorFailure: false
+            })
+            tryVerify(function () {
+                return backend.activityMatchesSettings
+            })
+            compare(backend.latestActivity.target, 30)
         }
 
         function test_fanControlLossPreservesTelemetryWithoutMarkingItFresh() {

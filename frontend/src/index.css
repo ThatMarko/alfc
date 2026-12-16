@@ -461,6 +461,9 @@ th {
   border-color: #73923d;
   opacity: 1;
 }
+.mode-options button[aria-pressed="true"]:disabled {
+  opacity: 0.5;
+}
 .mode-description {
   margin-top: 12px;
   font-size: 13px;

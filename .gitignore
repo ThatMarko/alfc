@@ -14,6 +14,8 @@ dist
 /playwright-report/
 /test-results/
 .vitest/
+/WinSW-x64.exe
+/bootstrap/scripts/*.exe
 
 # Python development/test runner bytecode
 __pycache__/

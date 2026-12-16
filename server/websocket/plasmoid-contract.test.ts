@@ -68,9 +68,9 @@ describe("KDE Plasma 6 widget QML contract", () => {
     expect(fullQml).toContain("if (sensorFailure)");
   });
 
-  it("enforces 0-110 C temperature and 0-100% speed validation in FanTableEditor.qml", () => {
+  it("enforces 0-90 C temperature and 0-100% speed validation in FanTableEditor.qml", () => {
     const editorQml = readQml("FanTableEditor.qml");
-    expect(editorQml).toContain("temp < 0 || temp > 110");
+    expect(editorQml).toContain("temp < 0 || temp > 90");
     expect(editorQml).toContain("speed < 0 || speed > 100");
   });
 
@@ -160,6 +160,13 @@ describe("KDE Plasma 6 widget QML contract", () => {
           [90.1, 100],
         ],
       },
+      {
+        ...state,
+        cpuFanTable: [
+          [40, 15],
+          [95, 100],
+        ],
+      },
       { ...state, pl1: 15, pl2: 15 },
       { ...state, pl1: 115, pl2: 150 },
       { ...state, pl1: 14, pl2: 106 },
@@ -211,6 +218,10 @@ describe("KDE Plasma 6 widget QML contract", () => {
       [
         [40, 15],
         [90.1, 100],
+      ],
+      [
+        [40, 15],
+        [95, 100],
       ],
       ...malformed,
     ]) {

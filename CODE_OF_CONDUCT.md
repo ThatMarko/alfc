@@ -65,7 +65,8 @@ representative at an online or offline event.
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
 reported to the community leaders responsible for enforcement at
-<markox123@icloud.com>.
+<markox123@icloud.com>. If email is unavailable, you may contact the repository
+owner through GitHub as an alternative route.
 
 All complaints will be reviewed and investigated promptly and fairly.
 

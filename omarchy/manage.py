@@ -2,10 +2,14 @@
 """Install/remove only ALFC-owned module files, leaving shell.json to the user."""
 
 import argparse
+import ctypes
+import errno
 import json
 import os
 from pathlib import Path
+import secrets
 import shutil
+import sys
 import tempfile
 
 
@@ -38,6 +42,83 @@ def check_owned(target):
     return True
 
 
+RENAME_EXCHANGE = 2
+AT_FDCWD = -100
+
+
+def _exchange_directories(left, right):
+    """Atomically swap two directory entries with Linux renameat2 when available."""
+    if sys.platform != "linux":
+        return False
+    try:
+        libc = ctypes.CDLL(None, use_errno=True)
+        renameat2 = libc.renameat2
+    except (AttributeError, OSError):
+        return False
+    renameat2.argtypes = [
+        ctypes.c_int,
+        ctypes.c_char_p,
+        ctypes.c_int,
+        ctypes.c_char_p,
+        ctypes.c_uint,
+    ]
+    renameat2.restype = ctypes.c_int
+    if renameat2(
+        AT_FDCWD,
+        os.fsencode(left),
+        AT_FDCWD,
+        os.fsencode(right),
+        RENAME_EXCHANGE,
+    ) == 0:
+        return True
+    code = ctypes.get_errno()
+    if code in (errno.ENOSYS, errno.EINVAL, errno.EXDEV, errno.EPERM, errno.EACCES):
+        return False
+    raise OSError(code, os.strerror(code), str(left), None, str(right))
+
+
+def _copy_unrelated_entries(target, staged):
+    for entry in target.iterdir():
+        if entry.name in FILES or entry.name == MARKER:
+            continue
+        destination = staged / entry.name
+        if entry.is_symlink():
+            destination.symlink_to(os.readlink(entry))
+        elif entry.is_dir():
+            shutil.copytree(entry, destination, symlinks=True)
+        else:
+            shutil.copy2(entry, destination)
+
+
+def _swap_directories(staged, target):
+    """Replace target with staged and return the old tree's path for cleanup."""
+    if _exchange_directories(staged, target):
+        return staged
+    backup = target.parent / f".{target.name}.previous-{secrets.token_hex(8)}"
+    target.rename(backup)
+    try:
+        staged.rename(target)
+    except BaseException:
+        backup.rename(target)
+        raise
+    return backup
+
+
+def _remove_tree(path, description):
+    if path is None:
+        return
+    try:
+        if path.is_symlink() or not path.is_dir():
+            path.unlink(missing_ok=True)
+        else:
+            shutil.rmtree(path)
+    except OSError as error:
+        print(
+            f"ALFC module: warning: could not remove {description} at {path}: {error}",
+            file=sys.stderr,
+        )
+
+
 def install(target, source):
     inputs = {name: source / "module" / name for name in FILES[:2]}
     inputs["Protocol.js"] = source.parent / "plasmoid/package/contents/ui/Protocol.js"
@@ -48,18 +129,27 @@ def install(target, source):
     target.parent.mkdir(parents=True, exist_ok=True)
     # Stage in the destination filesystem. No command interpolation, elevated
     # process, shell config edit, or desktop restart is needed.
-    with tempfile.TemporaryDirectory(prefix=".alfc-stage-", dir=target.parent) as staging:
-        staged = Path(staging)
+    staged = Path(tempfile.mkdtemp(prefix=".alfc-stage-", dir=target.parent))
+    cleanup_path = staged
+    try:
         for name, entry in inputs.items():
             shutil.copyfile(entry, staged / name)
             (staged / name).chmod(0o644)
         (staged / MARKER).write_text(IDENTITY)
         if not target.exists():
             staged.rename(target)
+            cleanup_path = None
         else:
             check_owned(target)
-            for name in FILES:
-                (staged / name).replace(target / name)
+            # Replace all owned files as one directory so an interruption can
+            # never leave Widget.qml, Backend.qml and Protocol.js mixed across
+            # releases; unrelated user entries are carried into the new tree.
+            _copy_unrelated_entries(target, staged)
+            previous = _swap_directories(staged, target)
+            cleanup_path = None
+            _remove_tree(previous, "previous module")
+    finally:
+        _remove_tree(cleanup_path, "staging directory")
     return {"id": "alfc", "type": "qml", "source": str(target / "Widget.qml")}
 
 

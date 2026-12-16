@@ -1,9 +1,18 @@
 import React, { useMemo, useRef, useState } from "react";
 import { MessageToServerKind } from "../../../common/types";
-import { managedFanMethods } from "../../../common/methods";
-import { getMethods, setMethods } from "../data/mof";
+import {
+  argumentMaximum,
+  getMethods,
+  managedFanMethods,
+  setMethods,
+  type MethodArgumentType,
+} from "../../../common/methods";
 import { parseIntegerInRange, validationToast } from "../utils/misc";
-import { useBackendCommand, useBackendState } from "../utils/useWebSocket";
+import {
+  useBackendCommand,
+  useBackendState,
+  useFocusRestoreWhenEnabled,
+} from "../utils/useWebSocket";
 
 const Kind = {
   Get: MessageToServerKind.Get,
@@ -11,11 +20,22 @@ const Kind = {
 } as const;
 type Kind = (typeof Kind)[keyof typeof Kind];
 
-const argumentMaximum = (type: string) =>
-  type === "uint16" ? 65535 : type === "uint32" ? 4294967295 : 255;
+function matchesMethodQuery(
+  name: string,
+  description: string,
+  query: string,
+): boolean {
+  const normalized = query.trim().toLowerCase();
+  return (
+    normalized === "" ||
+    name.toLowerCase().includes(normalized) ||
+    description.toLowerCase().includes(normalized)
+  );
+}
 
 export function RawUI() {
   const runRef = useRef<HTMLButtonElement>(null);
+  const argRef = useRef<Record<string, HTMLInputElement | null>>({});
 
   const [kind, setKind] = useState<Kind>(Kind.Get);
   const [methodName, setMethodName] = useState("");
@@ -28,17 +48,14 @@ export function RawUI() {
 
   const { isConnected, state } = useBackendState();
   const { isPending: isRunning, runCommand } = useBackendCommand();
+  const formRef = useFocusRestoreWhenEnabled<HTMLFormElement>(isConnected);
 
   const methods = kind === Kind.Get ? getMethods : setMethods;
 
   const methodNameOptions = useMemo(() => {
-    const query = methodFilter.trim().toLowerCase();
     return Object.entries(methods)
-      .filter(
-        ([name, method]) =>
-          query === "" ||
-          name.toLowerCase().includes(query) ||
-          method.description.toLowerCase().includes(query),
+      .filter(([name, method]) =>
+        matchesMethodQuery(name, method.description, methodFilter),
       )
       .map(([name]) => {
         const label =
@@ -53,12 +70,28 @@ export function RawUI() {
       });
   }, [kind, methodFilter, methods]);
 
+  const selectedMethod = methodName !== "" ? methods[methodName] : undefined;
+  const argErrors = useMemo(() => {
+    const errors: Record<string, string> = {};
+    if (!selectedMethod) return errors;
+    for (const arg of selectedMethod.inArgs) {
+      const max =
+        kind === Kind.Set && methodName === "SetAIBoostStatus"
+          ? 1
+          : argumentMaximum(arg.type);
+      if (parseIntegerInRange(args[arg.name] ?? "", 0, max) === null) {
+        errors[arg.name] = `Must be a whole number from 0 to ${max}.`;
+      }
+    }
+    return errors;
+  }, [args, kind, methodName, selectedMethod]);
+
   if (!state) {
     return null;
   }
 
   const isBusy = !isConnected || isRunning;
-  const maximumForArgument = (type: string) =>
+  const maximumForArgument = (type: MethodArgumentType) =>
     kind === Kind.Set && methodName === "SetAIBoostStatus"
       ? 1
       : argumentMaximum(type);
@@ -69,8 +102,6 @@ export function RawUI() {
     setArgs({});
   };
 
-  const selectedMethod = methodName !== "" ? methods[methodName] : undefined;
-
   const isManaged = kind === Kind.Set && managedFanMethods.has(methodName);
   const isUnavailableBoost =
     kind === Kind.Set &&
@@ -79,7 +110,6 @@ export function RawUI() {
 
   const onSubmit: React.FormEventHandler = (event) => {
     event.preventDefault();
-    runRef.current?.focus();
     if (
       !isConnected ||
       !selectedMethod ||
@@ -96,6 +126,7 @@ export function RawUI() {
         maximumForArgument(arg.type),
       );
       if (parsed === null) {
+        argRef.current[arg.name]?.focus();
         validationToast(
           `Argument ${arg.name} must be a whole number from 0 to ${maximumForArgument(arg.type)}.`,
           `validation:raw-arg:${arg.name}`,
@@ -104,6 +135,7 @@ export function RawUI() {
       }
       parsedArgs[arg.name] = parsed;
     }
+    runRef.current?.focus();
     const targetMethod = methodName;
     void runCommand(
       {
@@ -137,13 +169,24 @@ export function RawUI() {
   };
 
   const onCopyOutput = async () => {
-    if (!result || !navigator.clipboard?.writeText) return;
+    if (!result) return;
+    if (!navigator.clipboard?.writeText) {
+      validationToast(
+        "Clipboard access is unavailable. Select the output and copy it manually.",
+        "raw-copy-unavailable",
+      );
+      return;
+    }
     try {
       await navigator.clipboard.writeText(result);
       setCopied(true);
       setStatusAnnouncement("Command output copied to clipboard.");
     } catch {
       setCopied(false);
+      validationToast(
+        "Copy failed. Select the output and copy it manually.",
+        "raw-copy-failed",
+      );
     }
   };
 
@@ -155,6 +198,8 @@ export function RawUI() {
           const max = maximumForArgument(arg.type);
           const inputId = `raw-arg-${arg.name}`;
           const descId = `raw-arg-${arg.name}-desc`;
+          const errorId = `raw-arg-${arg.name}-error`;
+          const error = argErrors[arg.name];
           return (
             <div key={arg.name} className="field raw-arg-field">
               <label htmlFor={inputId}>
@@ -168,7 +213,11 @@ export function RawUI() {
                 required
                 step={1}
                 disabled={isBusy}
-                aria-describedby={descId}
+                aria-describedby={error ? `${descId} ${errorId}` : descId}
+                aria-invalid={error !== undefined || undefined}
+                ref={(element) => {
+                  argRef.current[arg.name] = element;
+                }}
                 onChange={(event) => {
                   setArgs((prev) => ({
                     ...prev,
@@ -180,6 +229,11 @@ export function RawUI() {
               <small id={descId}>
                 {arg.description} (0–{max})
               </small>
+              {error && (
+                <span id={errorId} className="field-error" role="alert">
+                  {error}
+                </span>
+              )}
             </div>
           );
         })}
@@ -191,14 +245,7 @@ export function RawUI() {
     !isManaged &&
     !isUnavailableBoost &&
     selectedMethod !== undefined &&
-    selectedMethod.inArgs.every(
-      (arg) =>
-        parseIntegerInRange(
-          args[arg.name] ?? "",
-          0,
-          maximumForArgument(arg.type),
-        ) !== null,
-    );
+    Object.keys(argErrors).length === 0;
 
   return (
     <section className="panel" aria-label="Advanced diagnostics">
@@ -208,7 +255,7 @@ export function RawUI() {
           className="raw-disclosure-button"
           onClick={() => setIsVisible((open) => !open)}
           aria-expanded={isVisible}
-          aria-controls="raw-ui-content"
+          aria-controls={isVisible ? "raw-ui-content" : undefined}
         >
           <span aria-hidden="true">{isVisible ? "▾" : "▸"}</span> Advanced
           diagnostics
@@ -239,7 +286,12 @@ export function RawUI() {
             </p>
           )}
           <div className="raw-controls">
-            <form className="raw-form" onSubmit={onSubmit}>
+            <form
+              ref={formRef}
+              noValidate
+              className="raw-form"
+              onSubmit={onSubmit}
+            >
               <fieldset className="raw-kind-group" disabled={isBusy}>
                 <legend>Command type</legend>
                 <label>
@@ -272,10 +324,27 @@ export function RawUI() {
                     placeholder="Filter by name or description…"
                     disabled={isBusy}
                     value={methodFilter}
-                    onChange={(event) => setMethodFilter(event.target.value)}
+                    onChange={(event) => {
+                      const nextFilter = event.target.value;
+                      setMethodFilter(nextFilter);
+                      const selected =
+                        methodName !== "" ? methods[methodName] : undefined;
+                      if (
+                        selected &&
+                        !matchesMethodQuery(
+                          methodName,
+                          selected.description,
+                          nextFilter,
+                        )
+                      ) {
+                        setMethodName("");
+                        setArgs({});
+                      }
+                    }}
                   />
                 </div>
                 <select
+                  id="raw-method-name"
                   name="methodName"
                   aria-label="WMI method name"
                   size={10}

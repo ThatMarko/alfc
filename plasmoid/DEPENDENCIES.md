@@ -29,7 +29,26 @@ Package names vary by distribution and release. These are the relevant Qt/KDE pa
 | KCMUtils       | `kcmutils`        | `kf6-kcmutils`      | `qml6-module-org-kde-kcmutils`                                                       | `kf6-kcmutils-imports`    |
 | Kirigami       | `kirigami`        | `kf6-kirigami`      | `qml6-module-org-kde-kirigami`                                                       | `kf6-kirigami-imports`    |
 
-The repository's install/remove scripts require `kpackagetool6` and Python 3's standard library; Python verifies that source and installed metadata identify ALFC before package mutations. This is an installer dependency, separate from the running applet. On Debian 13 these packages are `kpackagetool6` and `python3`, and `plasma-sdk` supplies the development preview tools. `plasma-desktoptheme` provides the Plasma components used by the component tests. These package names and their Qt/KDE versions are available in the official [Debian package index](https://packages.debian.org/trixie/). Ubuntu 24.04's default Plasma 5 desktop does not meet this applet's requirement.
+Package naming and search references:
+
+- Arch: [archlinux.org/packages](https://archlinux.org/packages/)
+- Fedora: [packages.fedoraproject.org](https://packages.fedoraproject.org/)
+- Debian 13: [packages.debian.org/trixie](https://packages.debian.org/trixie/)
+- openSUSE: [software.opensuse.org](https://software.opensuse.org/)
+
+Installer and development package notes:
+
+- The install/remove scripts require `kpackagetool6` and Python 3's standard
+  library; Python verifies that source and installed metadata identify ALFC
+  before package mutations. This is an installer dependency, separate from the
+  running widget.
+- On Debian 13 these packages are `kpackagetool6` and `python3`.
+- `plasma-sdk` supplies the development preview tools (`plasmoidviewer`,
+  `plasmawindowed`).
+- `plasma-desktoptheme` provides the Plasma components used by the component
+  tests.
+- Ubuntu 24.04's default Plasma 5 desktop does not meet this widget's
+  requirement.
 
 Run widget installation as the desktop user, not with `sudo`; see [README.md](README.md#installation-and-removal). Installing a widget does not install, start, or elevate the backend.
 
@@ -37,7 +56,7 @@ Run widget installation as the desktop user, not with `sudo`; see [README.md](RE
 
 ### Qt runtime tests
 
-Use separate Python virtual environments for development dependencies. CI checks PySide6 `6.8.2.1` (Qt `6.8.2`) and `6.12.0` (Qt `6.12.0`). To run the latest verified version:
+Use separate Python virtual environments for development dependencies. CI checks PySide6 `6.8.2.1` (Qt `6.8.2`) and `6.12.0` (Qt `6.12.0`). The full test-tier map is in [TESTING.md](../TESTING.md). To run the latest verified version:
 
 ```bash
 python3 -m venv /tmp/alfc-widget-venv

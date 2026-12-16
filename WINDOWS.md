@@ -5,15 +5,31 @@ This guide installs, runs, upgrades and removes ALFC on Windows. Read the
 firmware fan settings, and no laptop model is certified. Everyday operation
 and troubleshooting shared with Linux is in [OPERATIONS.md](OPERATIONS.md).
 
+Contents:
+
+- [Requirements](#requirements)
+- [Service account and file permissions](#service-account-and-file-permissions)
+- [Network and browser access](#network-and-browser-access)
+- [Download and prepare](#download-and-prepare)
+- [Try it without installing a service](#try-it-without-installing-a-service)
+- [Install the service](#install-the-service)
+- [Configuration changes](#configuration-changes)
+- [Upgrade or move to a new release](#upgrade-or-move-to-a-new-release)
+- [Uninstall and remove settings](#uninstall-and-remove-settings)
+- [Logs](#logs)
+- [Troubleshooting](#troubleshooting)
+- [Developing on Windows](#developing-on-windows)
+- [What is verified on Windows](#what-is-verified-on-windows)
+
 ## Requirements
 
-| Requirement                                   | Why                                                                                                                                                                        |
-| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 64-bit (x64) Windows 10 version 1809 or later | Releases contain only an x64 build, and the embedded Bun runtime requires Windows 10 version 1809 or later.                                                                |
-| A compatible Gigabyte Aorus/Aero laptop       | ALFC uses the laptop's vendor WMI interface (`GB_WMIACPI_Get` / `GB_WMIACPI_Set` in the `root\WMI` namespace).                                                             |
-| The vendor WMI provider and drivers           | They come with the laptop's own Gigabyte software and drivers. ALFC does not install or repair them. Do not apply registry or driver instructions meant for another model. |
-| Administrator rights                          | The backend talks to firmware. The scripts ask for elevation through User Account Control (UAC) when needed.                                                               |
-| A modern browser                              | For the web UI at `http://localhost:5522`.                                                                                                                                 |
+| Requirement                                   | Why                                                                                                                                                                                             |
+| --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 64-bit (x64) Windows 10 version 1809 or later | Releases contain only an x64 build, and the embedded Bun runtime requires Windows 10 version 1809 or later.                                                                                     |
+| A compatible Gigabyte Aorus/Aero laptop       | ALFC uses the laptop's vendor WMI interface (`GB_WMIACPI_Get` / `GB_WMIACPI_Set` in the `root\WMI` namespace).                                                                                  |
+| The vendor WMI provider and drivers           | They come with the laptop's own Gigabyte software and drivers. ALFC does not install or repair them. Do not apply registry or driver instructions meant for another model.                      |
+| Administrator rights                          | The backend talks to firmware. The scripts ask for elevation through User Account Control (UAC) when needed; see [Service account and file permissions](#service-account-and-file-permissions). |
+| A modern browser                              | For the web UI at `http://localhost:5522`; see [Network and browser access](#network-and-browser-access).                                                                                       |
 
 You do **not** need to install Bun or Node.js: `alfc.exe` embeds Bun.
 
@@ -27,6 +43,30 @@ are Linux-only; on Windows, use the web UI.
 Stop other fan-control software that writes the same controls before
 starting ALFC.
 
+## Service account and file permissions
+
+WinSW installs the service under the default LocalSystem service account
+(`alfc-service.xml` does not override `<serviceaccount>`). ALFC reads and writes
+`alfc.config.json` and rotates its logs beside `alfc.exe`, so keep the install
+folder writable by the service account and protected from standard-user
+modification, for example under `C:\Program Files`. Editing `alfc.config.json`
+by hand or deleting the folder after uninstall therefore needs an administrator
+terminal or an editor running with elevated rights. Prefer the web UI for
+ordinary setting changes; do not broaden folder permissions for convenience.
+
+## Network and browser access
+
+ALFC deliberately listens only on loopback: required IPv4 `127.0.0.1:5522` and
+optional IPv6 `[::1]:5522`. It creates no firewall rule and never binds a LAN or
+Wi-Fi interface. Open `http://localhost:5522` or `http://127.0.0.1:5522`
+(`http://[::1]:5522` works when IPv6 is available). Browser requests must use a
+loopback Host and WebSocket Origin; production permits only port `5522`, while
+development permits `3000` and `5522`, with an HTTP(S) loopback authority (no
+userinfo, path, query, or hash). Native clients such as the Plasma widget may
+omit Origin. The service has no authentication or TLS: do not expose port 5522
+through firewall rules, NAT, or a reverse proxy. Anyone who can reach the
+loopback socket while ALFC is running can control hardware.
+
 ## Download and prepare
 
 1. From the [GitHub releases page](https://github.com/ThatMarko/alfc/releases),
@@ -39,23 +79,31 @@ starting ALFC.
    Get-FileHash .\alfc-vX.Y.Z-windows-x64.zip -Algorithm SHA256
    ```
 
+   `SHA256SUMS` lists every release asset as
+   `<lowercase-sha256>  <filename>`; `Get-FileHash` prints uppercase hex, so
+   compare the digest case-insensitively. See
+   [VERIFYING_RELEASES.md](VERIFYING_RELEASES.md) for checksum, archive
+   inspection, backup, and rollback details.
+
 3. Extract the zip to the folder ALFC will run from. The service runs from
    this folder and saves its settings here, so choose a permanent location
    that standard users cannot modify, for example a folder under
    `C:\Program Files`.
 
-The extracted folder contains:
+The extracted folder contains these principal contents:
 
-| File or folder                                              | Purpose                                                                                            |
-| ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `alfc.exe`                                                  | The backend, with Bun embedded                                                                     |
-| `WmiDll.dll`                                                | Native helper for the vendor WMI interface                                                         |
-| `frontend\`                                                 | Web UI files served by the backend                                                                 |
-| `alfc.config.json`                                          | Settings; see [Configuration](OPERATIONS.md#configuration)                                         |
-| `install.bat`, `uninstall.bat`, `run.bat`                   | Service install, service removal, temporary run                                                    |
-| `alfc-service.exe`, `alfc-service.xml`, `WinSW-LICENSE.txt` | The [WinSW](https://github.com/winsw/winsw) v2.12.0 service wrapper, its configuration and license |
-| `*.md`, `common\`, `plasmoid\`, `aur\`, `assets\`           | Documentation                                                                                      |
-| `omarchy\`, `plasmoid\package\...\Protocol.js`              | Linux-only Omarchy module files; unused on Windows                                                 |
+| File or folder                                                                   | Purpose                                                                                             |
+| -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `alfc.exe`                                                                       | The backend, with Bun embedded                                                                      |
+| `WmiDll.dll`                                                                     | Native helper for the vendor WMI interface                                                          |
+| `frontend\`                                                                      | Web UI files served by the backend                                                                  |
+| `alfc.config.json`                                                               | Settings; see [CONFIGURATION.md](CONFIGURATION.md) and [OPERATIONS.md](OPERATIONS.md#configuration) |
+| `install.bat`, `uninstall.bat`, `run.bat`                                        | Service install, service removal, temporary run                                                     |
+| `alfc-service.exe`, `alfc-service.xml`, `WinSW-LICENSE.txt`                      | The [WinSW](https://github.com/winsw/winsw) v2.12.0 service wrapper, its configuration and license  |
+| `LICENSE`                                                                        | ALFC MIT license text                                                                               |
+| `*.md`, `common\*.md`, `plasmoid\*.md`, `aur\README.md`, `assets\screenshot.png` | Documentation and screenshot; these directories are not full source trees                           |
+| `omarchy\`                                                                       | Linux-only Omarchy bar module helpers and QML module; unused on Windows                             |
+| `plasmoid\package\contents\ui\Protocol.js`                                       | Shared Linux plasma/Omarchy protocol guard copied for the widget package; unused on Windows         |
 
 Keep these files together. The installer refuses to continue if `alfc.exe`,
 `alfc-service.exe`, `alfc-service.xml`, `WmiDll.dll` or
@@ -117,26 +165,31 @@ To stop, start or restart it, use the Services app (`services.msc`) or an
 administrator PowerShell:
 
 ```powershell
+Start-Service alfc
+Stop-Service alfc
 Restart-Service alfc
 Get-Service alfc
 ```
 
 When the service stops, WinSW sends Ctrl+C (ALFC also listens for `SIGBREAK`,
 `SIGTERM`, and `SIGHUP` on Windows) and waits up to 15 seconds. ALFC uses at
-most 12 of them to finish pending work and hand fan control back to the BIOS.
+most 13 of them to finish pending work and hand fan control back to the BIOS.
 During a full Windows shutdown or reboot, however, the Service Control Manager
 enforces the system-wide `WaitToKillServiceTimeout` (5 seconds by default on
 Windows), which is shorter than WinSW's 15-second stop timeout; if firmware
 calls are slow during OS shutdown, Windows may terminate the service before the
-12-second BIOS handoff budget finishes. Stop the service manually first if you
+13-second BIOS handoff budget finishes. Stop the service manually first if you
 want to confirm BIOS handoff before shutting down or rebooting.
 
 ## Configuration changes
 
 Change settings in the web UI; they are saved immediately. To edit
-`alfc.config.json` by hand, stop the service, back up and edit the file in the
-installation folder, then start the service. See
-[OPERATIONS.md](OPERATIONS.md#configuration) for the fields.
+`alfc.config.json` by hand, use an administrator terminal or an editor running
+with elevated rights (the default install folder is under `C:\Program Files`),
+stop the service with `Stop-Service alfc`, back up and edit the file in the
+installation folder, then start it with `Start-Service alfc`. See
+[CONFIGURATION.md](CONFIGURATION.md) for field bounds and manual-edit rules
+and [OPERATIONS.md](OPERATIONS.md#configuration) for the overview.
 
 ## Upgrade or move to a new release
 
@@ -150,7 +203,8 @@ from another folder. To upgrade:
 3. Copy `alfc.config.json` from the old folder into the new one, replacing the
    default file. The scripts do not copy settings for you.
 4. In the **new** folder, run `install.bat`.
-5. Once the new version works, delete the old folder.
+5. Once the new version works, delete the old folder (use an elevated terminal
+   if it is under a protected location such as `C:\Program Files`).
 
 Running `install.bat` again in the **same** folder simply reinstalls the
 service from that folder and keeps its configuration.
@@ -163,8 +217,10 @@ logs and release files stay in place, and the script ends with
 `Done. You can delete the alfc folder now.`
 
 To remove everything, including your settings and logs, delete the folder
-after uninstalling. Running `uninstall.bat` again when the service is already
-gone is safe; it reports that the service is absent.
+after uninstalling (using an elevated terminal when the folder is under a
+protected location such as `C:\Program Files`). Running `uninstall.bat` again
+when the service is already gone is safe; it reports that the service is
+absent.
 
 If stopping the service fails, the script aborts without removing anything, so
 the service is never deleted while ALFC might still be controlling the fans.
@@ -179,7 +235,15 @@ The service writes the backend's output beside `alfc.exe`:
 
 WinSW rotates `out.log` and `err.log` at 10 MiB and keeps eight rolled files
 for each; `wrapper.log` is not rotated. A temporary `run.bat` session prints
-to its own window instead.
+to its own window instead. To follow normal output in PowerShell:
+
+```powershell
+Get-Content .\alfc-service.out.log -Wait
+```
+
+See [Logs](OPERATIONS.md#logs) for shared interpretation guidance and
+[ERRORS_AND_LOGS.md](ERRORS_AND_LOGS.md) for the log-prefix and error-code
+index.
 
 ## Troubleshooting
 
@@ -192,12 +256,13 @@ to its own window instead.
 | `Failed to install service.` or `Failed to start service.`                             | Check `alfc-service.wrapper.log` and `alfc-service.err.log`. If `services.msc` is open while reinstalling, close it so Windows can finish deleting the previous service registration, then retry.                                                       |
 | The installer or uninstaller stops after "Stopping ..."                                | The running service did not stop. Nothing was removed. Check `alfc-service.wrapper.log` and `alfc-service.err.log`, then retry.                                                                                                                         |
 | Startup pauses at `[Native] Initializing WMI...` or logs `wmiInit timed out`           | WMI did not respond within the 20-second startup limit; ALFC then finishes starting with fan control unavailable and shows the restart warning. A reboot often clears a wedged WMI service.                                                             |
-| `WMI init attempt ... failed` or "Fan control is not available on this system"         | Check that the vendor WMI classes exist. In PowerShell, run `Get-CimClass -Namespace root/WMI -ClassName GB_WMIACPI_Get`. An error means the provider is missing; it comes from the laptop vendor's drivers and software. Restart ALFC after fixing it. |
+| `WMI init attempt ... failed` or `Fan control is not available on this system`         | Check that the vendor WMI classes exist. In PowerShell, run `Get-CimClass -Namespace root/WMI -ClassName GB_WMIACPI_Get`. An error means the provider is missing; it comes from the laptop vendor's drivers and software. Restart ALFC after fixing it. |
 | CPU tuning is shown as unavailable                                                     | Expected with the standard archive.                                                                                                                                                                                                                     |
-| "This needs to be run with elevated privileges."                                       | `alfc.exe` was started directly without administrator rights. Use `run.bat` or the service.                                                                                                                                                             |
+| `This needs to be run with elevated privileges.`                                       | `alfc.exe` was started directly without administrator rights. Use `run.bat` or the service.                                                                                                                                                             |
 | Startup fails with an address-in-use error                                             | Another ALFC already owns port 5522 (often the service while you use `run.bat`). Stop one of them.                                                                                                                                                      |
 
-More symptoms are listed in [OPERATIONS.md](OPERATIONS.md#troubleshooting).
+More symptoms are listed in [OPERATIONS.md](OPERATIONS.md#troubleshooting) and
+[ERRORS_AND_LOGS.md](ERRORS_AND_LOGS.md).
 
 ## Developing on Windows
 
@@ -213,7 +278,18 @@ bun run --cwd server start      # backend on port 5522, in an administrator term
 Building `WmiDll.dll` (`bun run --cwd server build:wmidll`) and the full
 release (`build.bat`) require an x64 MSVC developer shell. `build.bat` also
 needs the WinSW v2.12.0 x64 wrapper saved as
-`bootstrap/scripts/alfc-service.exe`. See [RELEASING.md](RELEASING.md).
+`bootstrap/scripts/alfc-service.exe`:
+
+1. Download `WinSW-x64.exe` from the
+   [WinSW v2.12.0 release](https://github.com/winsw/winsw/releases/download/v2.12.0/WinSW-x64.exe).
+2. Verify its SHA-256 is
+   `05b82d46ad331cc16bdc00de5c6332c1ef818df8ceefcd49c726553209b3a0da` (the
+   same digest pinned by the release workflow).
+3. Copy it to `bootstrap/scripts/alfc-service.exe` (gitignored).
+
+`build.bat` stages `dist\alfc\` and a deterministic `dist\alfc.zip` without
+installing a host service. See [RELEASING.md](RELEASING.md) for the full release
+sequence.
 
 ## What is verified on Windows
 
@@ -221,4 +297,5 @@ Windows CI builds `WmiDll.dll` with MSVC, runs its COM tests against
 substitutes, and runs the real batch scripts against stand-in commands for
 UAC, the Service Control Manager and WinSW. Real UAC prompts, real service
 registration, the vendor WMI provider on a laptop, and the BIOS handoff are
-manual release checks, not automated results.
+manual release checks, not automated results. See [TESTING.md](TESTING.md) for
+the complete tier map.

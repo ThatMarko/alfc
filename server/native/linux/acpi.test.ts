@@ -11,7 +11,7 @@ describe("linux ACPI adapter", () => {
     writtenCommands = [];
 
     const originalBun = global.Bun;
-    global.Bun = {
+    vi.stubGlobal("Bun", {
       ...originalBun,
       file: vi.fn(() => ({
         exists: () => Promise.resolve(acpiExists),
@@ -21,7 +21,11 @@ describe("linux ACPI adapter", () => {
         writtenCommands.push(data);
         return Promise.resolve(data.length);
       }),
-    } as unknown as typeof Bun;
+    } as unknown as typeof Bun);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   it("formats getCall and setCall commands with reversed little-endian argument bytes", async () => {
@@ -102,6 +106,7 @@ describe("linux ACPI adapter", () => {
           description: "Controlled byte",
         })),
         outArgs: [],
+        outputBytes: 0,
       };
       try {
         const acpi = await import("./acpi");
@@ -130,6 +135,23 @@ describe("linux ACPI adapter", () => {
       acpi.setCall("107", "SetFixedFanSpeed", { Data: 100 }),
     ).rejects.toThrow("AE_NOT_FOUND");
     errorSpy.mockRestore();
+  });
+
+  it("logs a persistent getter failure once and logs recovery", async () => {
+    const acpi = await import("./acpi");
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    acpiReadText = "Error: AE_NOT_FOUND\0";
+
+    await expect(acpi.getCall("0xe1", "getCpuTemp")).resolves.toBeNaN();
+    await expect(acpi.getCall("0xe1", "getCpuTemp")).resolves.toBeNaN();
+    expect(errorSpy).toHaveBeenCalledTimes(1);
+
+    acpiReadText = "0x2a\0\n";
+    await expect(acpi.getCall("0xe1", "getCpuTemp")).resolves.toBe(42);
+    expect(warnSpy).toHaveBeenCalledWith("[ACPI] getCall recovered for 0xe1");
+    errorSpy.mockRestore();
+    warnSpy.mockRestore();
   });
 
   it("strictly parses ACPI integer/buffer results without precision loss", async () => {

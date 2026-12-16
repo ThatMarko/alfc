@@ -57,6 +57,7 @@ TestCase {
         verify(Protocol.isFanTable([[40, 15], [90, 85]]))
         verify(!Protocol.isFanTable([[40, 15], [90, 84.9]]))
         verify(!Protocol.isFanTable([[40, 15], [90.1, 100]]))
+        verify(!Protocol.isFanTable([[40, 15], [95, 100]]))
         verify(!Protocol.isFanTable([[40, 50], [60, 30]]))
         const sixteen = []
         for (let index = 0; index < 16; index += 1)

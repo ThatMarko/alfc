@@ -40,6 +40,7 @@ Item {
         property int activityAgeMs: 0
         property bool modeRequestPending: false
         property bool protocolCompatible: true
+        property bool activityMatchesSettings: true
         property string protocolVersion: "1.1"
         property string lastError: ""
         property string lastRequestError: ""
@@ -98,6 +99,7 @@ Item {
             backend.hasFreshActivity = false
             backend.initialActivityTimedOut = false
             backend.protocolCompatible = true
+            backend.activityMatchesSettings = true
             backend.latestActivity = null
             backend.url = "ws://first.example/ws"
             backend.latestState = state({})
@@ -287,11 +289,114 @@ Item {
             backend.latestActivity = {avgCPUTemp: 60, avgGPUTemp: 55, appliedSpeed: 100, target: 100, sensorFailure: true}
             compare(item.secondaryText, "Fixed 30% — override 100%")
 
+            // The backend latches emergency until temperatures drop below 90°C,
+            // so the 90–94°C release band must still show the override.
+            backend.latestActivity = {avgCPUTemp: 92, avgGPUTemp: 70, appliedSpeed: 100, target: 100, sensorFailure: false}
+            compare(item.secondaryText, "Fixed 30% — override 100%")
+
             // Ordinary preset or mode updates arriving before the next telemetry
             // tick must not flash a false override label.
             backend.latestState = state({doFixedSpeed: true, fixedPercentage: 70})
             backend.latestActivity = {avgCPUTemp: 60, avgGPUTemp: 55, appliedSpeed: 50, target: 50, sensorFailure: false}
             compare(item.secondaryText, "Fixed 70%")
+        }
+
+        function test_fullFixedOverrideShowsFailHotAndCriticalStates() {
+            backend.latestState = state({doFixedSpeed: true, fixedPercentage: 0})
+            backend.latestActivity = {avgCPUTemp: 60, avgGPUTemp: 55, appliedSpeed: 80, target: 80, sensorFailure: true}
+            backend.hasActivity = true
+            backend.hasFreshActivity = true
+            verify(fixture.full.fixedOverrideActive)
+            const modeTile = findChild(fixture.full, "modeMetricTile")
+            const hint = findChild(fixture.full, "modePolicyHint")
+            verify(modeTile !== null)
+            verify(hint !== null)
+            compare(modeTile.subtitle, "Stored speed 0% — override 80%")
+            verify(hint.text.indexOf("sensor-failure policy") >= 0)
+            verify(hint.text.indexOf("80%") >= 0)
+
+            backend.latestActivity = {avgCPUTemp: 96, avgGPUTemp: 70, appliedSpeed: 100, target: 100, sensorFailure: false}
+            verify(fixture.full.fixedOverrideActive)
+            verify(modeTile.subtitle.indexOf("override 100%") >= 0)
+            verify(hint.text.indexOf("critical temperatures") >= 0)
+
+            backend.latestState = state({doFixedSpeed: true, fixedPercentage: 30})
+            backend.latestActivity = {avgCPUTemp: 92, avgGPUTemp: 70, appliedSpeed: 100, target: 100, sensorFailure: false}
+            verify(fixture.full.fixedOverrideActive)
+            verify(modeTile.subtitle.indexOf("override 100%") >= 0)
+
+            backend.latestState = state({doFixedSpeed: true, fixedPercentage: 70})
+            backend.latestActivity = {avgCPUTemp: 60, avgGPUTemp: 55, appliedSpeed: 50, target: 50, sensorFailure: false}
+            verify(!fixture.full.fixedOverrideActive)
+            compare(modeTile.subtitle, "Stored speed 70%")
+            verify(hint.text.indexOf("stays locked") >= 0)
+        }
+
+        function test_staleActivityDoesNotClaimSettingsDependentOverrides() {
+            backend.latestState = state({doFixedSpeed: false, fixedPercentage: 100})
+            backend.latestActivity = {avgCPUTemp: 92, avgGPUTemp: 70, appliedSpeed: 100, target: 100, sensorFailure: false}
+            backend.hasActivity = true
+            backend.hasFreshActivity = true
+            backend.activityMatchesSettings = false
+            const item = makeCompact()
+            backend.latestState = state({doFixedSpeed: true, fixedPercentage: 30})
+            compare(item.secondaryText, "Fixed 30%")
+            verify(!fixture.full.fixedOverrideActive)
+            compare(findChild(fixture.full, "modeMetricTile").subtitle, "Stored speed 30%")
+
+            backend.latestActivity = {avgCPUTemp: 60, avgGPUTemp: 55, appliedSpeed: 100, target: 100, sensorFailure: true}
+            compare(item.secondaryText, "Fixed 30%")
+            verify(!fixture.full.fixedOverrideActive)
+
+            backend.latestActivity = {avgCPUTemp: 92, avgGPUTemp: 70, appliedSpeed: 100, target: 100, sensorFailure: false}
+            backend.activityMatchesSettings = true
+            compare(item.secondaryText, "Fixed 30% — override 100%")
+            verify(fixture.full.fixedOverrideActive)
+        }
+
+        function test_unavailableFanControlMarksCachedReadingsLastKnown() {
+            backend.latestActivity = {avgCPUTemp: 55, avgGPUTemp: 60, appliedSpeed: 50, target: 50}
+            backend.hasActivity = true
+            backend.hasFreshActivity = true
+            backend.latestState = state({isFanControlAvailable: false})
+            backend.hasFreshActivity = false
+            waitForRendering(fixture.full)
+            compare(fixture.full.connectionSummaryText, "Fan control unavailable")
+            verify(fixture.full.hasTelemetrySnapshot)
+            verify(!fixture.full.staleActivity)
+            verify(fixture.full.lastKnownUnavailable)
+            verify(!findChild(fixture.full, "staleTelemetryMessage").visible)
+            const cpuTile = findChild(fixture.full, "cpuMetricTile")
+            const gpuTile = findChild(fixture.full, "gpuMetricTile")
+            verify(cpuTile.value.indexOf("55") >= 0)
+            verify(gpuTile.value.indexOf("60") >= 0)
+            verify(cpuTile.subtitle.indexOf("Last known") >= 0)
+            verify(cpuTile.subtitle.indexOf("Stale") < 0)
+            verify(gpuTile.subtitle.indexOf("Last known") >= 0)
+            verify(gpuTile.subtitle.indexOf("Stale") < 0)
+        }
+
+        function test_compactUnsupportedProtocolShowsProtocolSecondary() {
+            backend.protocolCompatible = false
+            backend.protocolVersion = "2.0"
+            backend.hasState = false
+            const item = makeCompact()
+            compare(item.primaryText, "Unsupported")
+            compare(item.secondaryText, "Protocol 2.0")
+        }
+
+        function test_modePolicyHintReflectsSensorFailurePolicies() {
+            backend.latestState = state({doFixedSpeed: true, fixedPercentage: 50})
+            backend.latestActivity = {avgCPUTemp: 60, avgGPUTemp: 55, appliedSpeed: 50, target: 50, sensorFailure: true}
+            backend.hasActivity = true
+            backend.hasFreshActivity = true
+            const hint = findChild(fixture.full, "modePolicyHint")
+            verify(hint.text.indexOf("retains the configured fan speed") >= 0)
+
+            backend.latestState = state({doFixedSpeed: false})
+            backend.latestActivity = {avgCPUTemp: 60, avgGPUTemp: 55, appliedSpeed: 100, target: 100, sensorFailure: true}
+            verify(hint.text.indexOf("sensor-failure policy") >= 0)
+            verify(hint.text.indexOf("100%") >= 0)
         }
 
         function test_missingStaleFailedAndUnconfirmedTelemetry() {
@@ -421,6 +526,13 @@ Item {
             fixture.shell.api.configuration.compactShowIcon = config.cfg_compactShowIcon
             compare(settings.serverUrl, "ws://[::1]:5522/ws")
             compare(settings.warningTemp, 100)
+            fixture.shell.api.configuration.warningTemp = 10
+            compare(component("WidgetSettings", {}).warningTemp, 50)
+            fixture.shell.api.configuration.warningTemp = 200
+            compare(component("WidgetSettings", {}).warningTemp, 110)
+            // Restore the valid value before flushing; the out-of-range writes
+            // above only test read-side clamping and must not be persisted.
+            fixture.shell.api.configuration.warningTemp = config.cfg_warningTemp
             verify(settings.compactShowIcon)
             // Settings batches notified-property writes; sync alone flushes
             // QSettings, not the still-pending property-write timer.

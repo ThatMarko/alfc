@@ -22,7 +22,7 @@
     "prepare": "husky",
     "test": "vitest run",
     "test:watch": "vitest",
-    "type-check": "bun run --filter frontend --filter server type-check && tsc --noEmit -p integration",
+    "type-check": "tsc --noEmit -p common && bun run --filter frontend --filter server type-check && tsc --noEmit -p integration",
     "del:tscache": "bun clean-tscache.ts",
     "all-checks": "bun run lint && bun run type-check && bun run test && bun run build",
     "test:web": "playwright test",

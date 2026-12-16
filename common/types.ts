@@ -49,10 +49,11 @@ export type FanControlActivity = {
   avgCPUTemp: number;
   avgGPUTemp: number;
   target: number;
-  // True when the last collection failed: the temperatures are the last
-  // successfully collected averages. Automatic mode commands the highest
-  // configured speed; fixed mode retains its requested speed. A null
-  // appliedSpeed means the writes are unconfirmed. Legacy servers may omit it.
+  // True when the last collection failed: temperatures are the last known
+  // averages. Automatic mode and fixed mode (except fixed 0% before healthy
+  // readings or during sensor failure) command a fail-hot target; both modes
+  // command 100% at or above the critical threshold. A null appliedSpeed means
+  // the writes are unconfirmed. Legacy servers may omit it.
   sensorFailure?: boolean;
 };
 

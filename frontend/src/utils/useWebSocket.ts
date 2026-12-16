@@ -34,8 +34,6 @@ export type BackendActivity = {
   activityStaleSeconds: number | null;
 };
 
-export type BackendConnection = BackendActions & BackendState & BackendActivity;
-
 export const BackendActionsContext = createContext<BackendActions | null>(null);
 export const BackendStateContext = createContext<BackendState | null>(null);
 export const BackendActivityContext = createContext<BackendActivity | null>(
@@ -62,13 +60,6 @@ export function useBackendActivity(): BackendActivity {
   return backendActivity;
 }
 
-export function useWebSocket(): BackendConnection {
-  const actions = useBackendActions();
-  const backendState = useBackendState();
-  const backendActivity = useBackendActivity();
-  return { ...actions, ...backendState, ...backendActivity };
-}
-
 function isDisabledElement(element: HTMLElement): boolean {
   return (
     (element instanceof HTMLButtonElement ||
@@ -78,6 +69,72 @@ function isDisabledElement(element: HTMLElement): boolean {
       element instanceof HTMLFieldSetElement) &&
     element.disabled
   );
+}
+
+// Track which control owned focus inside a container, then restore it after a
+// connection or capability change re-enables the container. Deliberate focus
+// or pointer activity elsewhere clears the remembered control. Command-pending
+// recovery stays in useBackendCommand so overlapping requests keep ordering.
+export function useFocusRestoreWhenEnabled<T extends HTMLElement>(
+  enabled: boolean,
+) {
+  const containerRef = useRef<T>(null);
+  const lastFocusedRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    const onFocusIn = (event: FocusEvent) => {
+      const target = event.target;
+      if (!(target instanceof HTMLElement)) return;
+      if (containerRef.current?.contains(target)) {
+        lastFocusedRef.current = target;
+      } else if (
+        target !== document.body &&
+        target !== document.documentElement
+      ) {
+        lastFocusedRef.current = null;
+      }
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      if (target instanceof Node && !containerRef.current?.contains(target)) {
+        lastFocusedRef.current = null;
+      }
+    };
+    document.addEventListener("focusin", onFocusIn);
+    document.addEventListener("pointerdown", onPointerDown, true);
+    return () => {
+      document.removeEventListener("focusin", onFocusIn);
+      document.removeEventListener("pointerdown", onPointerDown, true);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!enabled) return;
+    const target = lastFocusedRef.current;
+    lastFocusedRef.current = null;
+    const container = containerRef.current;
+    if (!container || !target || document.activeElement !== document.body) {
+      return;
+    }
+    const byId = target.id !== "" ? document.getElementById(target.id) : null;
+    const candidate =
+      target.isConnected && container.contains(target)
+        ? target
+        : byId && container.contains(byId)
+          ? byId
+          : null;
+    if (candidate && !isDisabledElement(candidate)) {
+      candidate.focus({ preventScroll: true });
+      return;
+    }
+    container
+      .querySelector<HTMLElement>(
+        "input:not(:disabled), select:not(:disabled), textarea:not(:disabled), button:not(:disabled), a[href]",
+      )
+      ?.focus({ preventScroll: true });
+  }, [enabled]);
+
+  return containerRef;
 }
 
 export function useBackendCommand() {

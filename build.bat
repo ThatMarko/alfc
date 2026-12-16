@@ -55,6 +55,9 @@ copy omarchy\manage.py dist\alfc\omarchy\ || exit /b 1
 xcopy /I /E omarchy\module dist\alfc\omarchy\module || exit /b 1
 copy plasmoid\package\contents\ui\Protocol.js dist\alfc\plasmoid\package\contents\ui\ || exit /b 1
 
-powershell -NoProfile -NonInteractive -Command "Compress-Archive -Path 'dist\alfc' -DestinationPath 'dist\alfc.zip'" || exit /b 1
+set "SOURCE_DATE_EPOCH="
+for /f "usebackq delims=" %%E in (`git log -1 --pretty=%%ct 2^>nul`) do set "SOURCE_DATE_EPOCH=%%E"
+if not defined SOURCE_DATE_EPOCH set "SOURCE_DATE_EPOCH=0"
+call bun tools\zip-release.ts dist\alfc dist\alfc.zip --root alfc || exit /b 1
 echo Build complete: dist\alfc.zip
 exit /b 0

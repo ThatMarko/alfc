@@ -163,6 +163,7 @@ describe("real configuration persistence", () => {
       for (const name of [
         "server/state/index.ts",
         "server/utils/consts.ts",
+        "common/protocol.ts",
         "common/validation.ts",
       ])
         await copyFile(path.join(repository, name), path.join(directory, name));
@@ -199,8 +200,13 @@ describe("real configuration persistence", () => {
       );
       const entrypoint = path.join(directory, "fixture.ts");
       await writeFile(entrypoint, fixture);
+      const fixtureEnv: NodeJS.ProcessEnv = {
+        ...process.env,
+        NODE_ENV: "production",
+      };
+      delete fixtureEnv.ALFC_CONFIG_PATH;
       const { stdout } = await execute("bun", [entrypoint], {
-        env: { ...process.env, NODE_ENV: "production" },
+        env: fixtureEnv,
         timeout: 10_000,
         windowsHide: true,
       });

@@ -14,6 +14,12 @@ Item {
     readonly property bool isConnecting: socket.status === WebSocket.Connecting
     readonly property bool hasState: latestState != null
     readonly property bool hasActivity: latestActivity != null
+    readonly property string currentSettingsKey: root.latestState !== null
+        ? root.settingsKeyFor(root.latestState)
+        : ""
+    readonly property bool activityMatchesSettings: root.hasActivity
+        && root.hasState
+        && root.activitySettingsKey === root.currentSettingsKey
     readonly property string protocolVersion: receivedProtocolVersion
     readonly property bool protocolCompatible: protocolVersion.length === 0
         || root.supportsProtocolVersion(protocolVersion)
@@ -47,6 +53,7 @@ Item {
     property int requestTimeout: 60000
     property var latestState: null
     property var latestActivity: null
+    property string activitySettingsKey: ""
     property real lastPongTime: 0
     property real lastActivityAt: 0
     property real lastStateAt: 0
@@ -76,10 +83,20 @@ Item {
         return Protocol.supportsProtocolVersion(version)
     }
 
+    function settingsKeyFor(state) {
+        return JSON.stringify([
+            state.cpuFanTable,
+            state.gpuFanTable,
+            state.doFixedSpeed,
+            state.fixedPercentage
+        ])
+    }
+
     function clearCachedData() {
         connectionWatchdog.stop()
         root.latestState = null
         root.latestActivity = null
+        root.activitySettingsKey = ""
         root.lastActivityAt = 0
         root.lastStateAt = 0
         root.lastClockCheckAt = 0
@@ -92,6 +109,7 @@ Item {
         reconnectTimer.stop()
         reconnectDelay = root.initialReconnectDelay
         lastError = ""
+        root.lastRequestError = ""
         lastPongTime = 0
         failPendingRequests(i18n("Backend connection was reset before the request completed."))
         clearCachedData()
@@ -109,6 +127,7 @@ Item {
     function retryWithBackoff() {
         reconnectTimer.stop()
         lastPongTime = 0
+        root.lastRequestError = ""
         failPendingRequests(i18n("Backend connection timed out before the request completed."))
         clearCachedData()
         keepaliveTimer.stop()
@@ -222,11 +241,13 @@ Item {
             if (!Protocol.isState(data.data)) {
                 root.latestState = null
                 root.latestActivity = null
+                root.activitySettingsKey = ""
                 root.receivedActivityInCurrentPeriod = false
                 root.lastError = root.protocolCompatible
                     ? i18n("The backend sent an invalid state snapshot.")
                     : i18n("Unsupported backend protocol %1. This widget requires ALFC 1.1 or a newer 1.x version.",
                         root.protocolVersion)
+                root.lastRequestError = ""
                 root.failPendingRequests(root.lastError)
                 // A later invalidation also retires readiness. Repeated bad
                 // snapshots must not postpone an already-running deadline.
@@ -252,6 +273,7 @@ Item {
                     || !Protocol.isActivity(data.data)) {
                 return
             }
+            root.activitySettingsKey = root.currentSettingsKey
             root.latestActivity = data.data
             root.lastActivityAt = Date.now()
             root.receivedActivityInCurrentPeriod = true
@@ -351,6 +373,7 @@ Item {
             } else if (socket.status === WebSocket.Closed) {
                 console.info("BackendConnection: Closed")
                 root.lastPongTime = 0
+                root.lastRequestError = ""
                 root.failPendingRequests(i18n("Connection lost before the request completed."))
                 root.clearCachedData()
                 keepaliveTimer.stop()
@@ -362,6 +385,7 @@ Item {
                 console.error("BackendConnection: Error: " + socket.errorString)
                 root.lastError = socket.errorString
                 root.lastPongTime = 0
+                root.lastRequestError = ""
                 root.failPendingRequests(i18n("Connection lost before the request completed."))
                 root.clearCachedData()
                 keepaliveTimer.stop()

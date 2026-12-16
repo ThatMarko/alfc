@@ -4,20 +4,22 @@ import { open, rename, stat, unlink } from "node:fs/promises";
 import stringifyCompact from "json-stringify-pretty-compact";
 import path from "node:path";
 import { isCompiledBinary, isDev } from "../utils/consts";
+import { isFanTable, PROTOCOL_VERSION } from "../../common/protocol";
 import type { State } from "../../common/types";
 import {
-  validateFanTable,
+  parsePowerLimits,
   validateFixedPercentage,
-  validatePowerLimits,
 } from "../../common/validation";
 
-type PersistedState = Omit<
+type PersistedState = Pick<
   State,
-  | "protocolVersion"
-  | "isCpuTuningAvailable"
-  | "isGpuBoostAvailable"
-  | "isFanControlAvailable"
-  | "restartRequired"
+  | "cpuFanTable"
+  | "gpuFanTable"
+  | "gpuBoost"
+  | "pl1"
+  | "pl2"
+  | "doFixedSpeed"
+  | "fixedPercentage"
 >;
 
 export function resolveConfigPath(
@@ -57,11 +59,64 @@ const DEFAULT_PERSISTED_STATE: PersistedState = {
   fixedPercentage: 50,
 };
 
-function isPersistedFanTable(
-  value: unknown,
-): value is PersistedState["cpuFanTable"] {
-  return validateFanTable(value) === null;
-}
+type PersistedField = {
+  name: string;
+  apply: (object: Record<string, unknown>, target: PersistedState) => boolean;
+};
+
+const PERSISTED_FIELDS: readonly PersistedField[] = [
+  {
+    name: "cpuFanTable",
+    apply(object, target) {
+      if (!isFanTable(object.cpuFanTable)) return false;
+      target.cpuFanTable = object.cpuFanTable;
+      return true;
+    },
+  },
+  {
+    name: "gpuFanTable",
+    apply(object, target) {
+      if (!isFanTable(object.gpuFanTable)) return false;
+      target.gpuFanTable = object.gpuFanTable;
+      return true;
+    },
+  },
+  {
+    name: "gpuBoost",
+    apply(object, target) {
+      if (typeof object.gpuBoost !== "boolean") return false;
+      target.gpuBoost = object.gpuBoost;
+      return true;
+    },
+  },
+  {
+    name: "pl1/pl2",
+    apply(object, target) {
+      const limits = parsePowerLimits(object.pl1, object.pl2);
+      if (typeof limits === "string") return false;
+      target.pl1 = limits.pl1;
+      target.pl2 = limits.pl2;
+      return true;
+    },
+  },
+  {
+    name: "doFixedSpeed",
+    apply(object, target) {
+      if (typeof object.doFixedSpeed !== "boolean") return false;
+      target.doFixedSpeed = object.doFixedSpeed;
+      return true;
+    },
+  },
+  {
+    name: "fixedPercentage",
+    apply(object, target) {
+      if (validateFixedPercentage(object.fixedPercentage) !== null)
+        return false;
+      target.fixedPercentage = object.fixedPercentage as number;
+      return true;
+    },
+  },
+];
 
 function loadPersistedState(): PersistedState {
   try {
@@ -71,57 +126,15 @@ function loadPersistedState(): PersistedState {
 
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
       const object = parsed as Record<string, unknown>;
-      const defaults = structuredClone(DEFAULT_PERSISTED_STATE);
-      const invalidFields: string[] = [];
-
-      let cpuFanTable = defaults.cpuFanTable;
-      if (isPersistedFanTable(object.cpuFanTable)) {
-        cpuFanTable = object.cpuFanTable;
-      } else {
-        invalidFields.push("cpuFanTable");
-      }
-
-      let gpuFanTable = defaults.gpuFanTable;
-      if (isPersistedFanTable(object.gpuFanTable)) {
-        gpuFanTable = object.gpuFanTable;
-      } else {
-        invalidFields.push("gpuFanTable");
-      }
-
-      let gpuBoost = defaults.gpuBoost;
-      if (typeof object.gpuBoost === "boolean") {
-        gpuBoost = object.gpuBoost;
-      } else {
-        invalidFields.push("gpuBoost");
-      }
-
-      let pl1 = defaults.pl1;
-      let pl2 = defaults.pl2;
-      if (validatePowerLimits(object.pl1, object.pl2) === null) {
-        pl1 = object.pl1 as number;
-        pl2 = object.pl2 as number;
-      } else {
-        invalidFields.push("pl1/pl2");
-      }
-
-      let doFixedSpeed = defaults.doFixedSpeed;
-      if (typeof object.doFixedSpeed === "boolean") {
-        doFixedSpeed = object.doFixedSpeed;
-      } else {
-        invalidFields.push("doFixedSpeed");
-      }
-
-      let fixedPercentage = defaults.fixedPercentage;
-      if (validateFixedPercentage(object.fixedPercentage) === null) {
-        fixedPercentage = object.fixedPercentage as number;
-      } else {
-        invalidFields.push("fixedPercentage");
-      }
+      const loaded = structuredClone(DEFAULT_PERSISTED_STATE);
+      const invalidFields = PERSISTED_FIELDS.filter(
+        (field) => !field.apply(object, loaded),
+      ).map((field) => field.name);
 
       // Preserve independently valid settings when a single field is invalid
       // (for example when upgrading a legacy config whose curve or power
       // limits no longer meet tightened safety bounds).
-      if (invalidFields.length === 6) {
+      if (invalidFields.length === PERSISTED_FIELDS.length) {
         console.warn(
           "[State] Corrupt or invalid config detected, using defaults.",
         );
@@ -133,15 +146,7 @@ function loadPersistedState(): PersistedState {
 
       // Capabilities describe this running machine, never a saved config.
       // Whitelist settings so old or hand-edited files cannot inject them.
-      return {
-        cpuFanTable,
-        gpuFanTable,
-        gpuBoost,
-        pl1,
-        pl2,
-        doFixedSpeed,
-        fixedPercentage,
-      };
+      return loaded;
     }
 
     console.warn("[State] Corrupt or invalid config detected, using defaults.");
@@ -159,7 +164,7 @@ const persistedState: PersistedState = loadPersistedState();
 
 export const state: State = {
   ...persistedState,
-  protocolVersion: "1.1",
+  protocolVersion: PROTOCOL_VERSION,
 };
 
 let persistQueue: Promise<void> = Promise.resolve();
@@ -207,14 +212,15 @@ export function persistState() {
     return Promise.resolve();
   }
 
-  const {
-    protocolVersion: _protocolVersion,
-    isCpuTuningAvailable: _isCpuTuningAvailable,
-    isGpuBoostAvailable: _isGpuBoostAvailable,
-    isFanControlAvailable: _isFanControlAvailable,
-    restartRequired: _restartRequired,
-    ...persistable
-  } = state;
+  const persistable: PersistedState = {
+    cpuFanTable: state.cpuFanTable,
+    gpuFanTable: state.gpuFanTable,
+    gpuBoost: state.gpuBoost,
+    pl1: state.pl1,
+    pl2: state.pl2,
+    doFixedSpeed: state.doFixedSpeed,
+    fixedPercentage: state.fixedPercentage,
+  };
   const serialized = stringifyCompact(persistable);
   const writeSnapshot = async () => {
     let mode = 0o600;

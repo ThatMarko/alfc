@@ -131,19 +131,12 @@ Item {
             compare(canvas.liveTemperature, -1)
         }
 
-        function test_addPointAtMaximumTemperatureKeepsCurveValid() {
-            // Start from the valid [[40, 30], [90, 100]] curve, then push
-            // the last point to the 110°C ceiling: the editor can still
-            // gap-insert a point, but the result no longer reaches
-            // emergency speed by 90°C, so saving must flag it instead of
-            // the table reading as valid.
+        function test_temperatureAboveCeilingIsRejected() {
             const model = fixture.editor.activeModel()
-            fixture.editor.updateValue(model, 1, "temp", "110")
+            fixture.editor.updateValue(model, 1, "temp", "95")
             fixture.editor.addRow()
-            const table = fixture.editor.modelToArray(model)
-            compare(table.length, 3)
-            compare(table[1][0], 75)
-            compare(table[1][1], 30)
+            compare(model.count, 2)
+            verify(fixture.editor.statusMessage.indexOf("between 0 and 90") >= 0)
             fixture.editor.validateAndSave()
             compare(backend.saved, null)
             compare(fixture.editor.statusTone, "error")

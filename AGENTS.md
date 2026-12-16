@@ -1,10 +1,10 @@
 # ALFC contributor instructions
 
 These instructions describe the merged mainline implementation on `master`.
-PR #1 merged as `79791f67b7c544b9a9f61e168a88bce5f22fc085`. Discover the
-remote default branch and current revision before starting; use applicable nested
-`AGENTS.md` files and preserve unrelated user work. Base follow-up work on the
-current default branch and respect its protections and review process.
+Discover the remote default branch and current revision before starting; use
+applicable nested `AGENTS.md` files and preserve unrelated user work. Base
+follow-up work on the current default branch and respect its protections and
+review process.
 
 ## Repository map
 
@@ -28,13 +28,18 @@ current default branch and respect its protections and review process.
 
 ## Toolchain and commands
 
-Use Bun 1.4.5 (the package-manager and workflow pin) and Node.js 24.11 or newer within major 24 for the
-checked development tools. Node 24.22.0 is the recommended and CI-tested LTS
-patch; 24.11 remains the minimum. Node 26 is Current, not the supported LTS major. `bun run`/`bunx` preserve Node shebangs for CLIs such as Vite, Vitest, ESLint,
-TypeScript, Playwright, Husky, and lint-staged. Packaged production embeds Bun and
-requires neither a separate Node nor Bun installation. TypeScript stays pinned to 6.0.3 while the ESLint parser requires <6.1.
-A Bun-only test migration
-must first replace whole-global `Bun` mocks; forcing the current suite fails setup.
+Use Bun 1.4.5 (the package-manager and workflow pin) and Node.js 24.11 or newer
+within major 24 for the checked development tools. Node 24.22.0 is the
+recommended and CI-tested Node 24 patch; 24.11 remains the minimum. Node 26 is
+now the Lithium LTS line and Node 27 is Current, while ALFC still declares and
+supports Node within major 24. `bun run`/`bunx` preserve Node shebangs for CLIs
+such as Vite, Vitest, ESLint, TypeScript, Playwright, Husky, and lint-staged.
+Packaged production embeds Bun and requires neither a separate Node nor Bun
+installation. TypeScript stays pinned to 6.0.3 while the ESLint parser requires
+<6.1. A Bun-only test migration must first replace whole-global `Bun` mocks;
+forcing the current suite fails setup. [CONTRIBUTING.md](CONTRIBUTING.md) is the
+canonical toolchain and check reference; [ARCHITECTURE.md](ARCHITECTURE.md) maps
+the components.
 
 ```bash
 bun install --frozen-lockfile

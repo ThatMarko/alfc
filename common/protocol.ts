@@ -5,18 +5,16 @@ import {
   validatePowerLimits,
 } from "./validation";
 
+export const PROTOCOL_VERSION = "1.1";
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 export function isSupportedProtocolVersion(value: unknown): value is string {
-  if (typeof value !== "string") return false;
-  // Leading-zero minors ("1.01") are not a distinct version and must not
-  // parse as one.
-  const version = /^1\.([1-9]\d*)$/.exec(value);
-  // New clients require 1.1 requestId correlation. Future major-1 minors
-  // remain additive; the entire value must be a supported version string.
-  return version !== null && version[0] === value && Number(version[1]) >= 1;
+  // Leading-zero minors ("1.01") are not a distinct version, and future
+  // major-1 minors remain additive.
+  return typeof value === "string" && /^1\.[1-9]\d*$/.test(value);
 }
 
 export function isFanTable(value: unknown): value is FanTable {

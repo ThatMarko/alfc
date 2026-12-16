@@ -17,17 +17,19 @@ tag and declares `options=('!strip' '!debug')` so `makepkg` never strips or
 splits debug symbols out of the compiled Bun ELF binary (which corrupts the
 embedded payload). It declares `depends=('glibc' 'gcc-libs' 'systemd')`,
 `provides=("alfc=${pkgver}")`, and optional dependencies for `acpi_call`,
-`python`, `qt6-websockets`, `plasma-workspace`, `kpackage`, and `quickshell`.
+`acpi_call-lts`, `acpi_call-dkms`, `python`, `qt6-websockets`,
+`plasma-workspace`, `kpackage`, and `quickshell`.
 
-It installs the executable and read-only UI assets into `/usr/lib/alfc` using
-`cp -a --no-preserve=ownership`, creates `/usr/bin/alfc`, installs the default
+It installs the executable into `/usr/lib/alfc` with `install -Dm755` and the
+read-only UI/desktop resource trees with `cp -a --no-preserve=ownership`,
+creates `/usr/bin/alfc`, installs the default
 configuration at `/etc/alfc/alfc.config.json` (marked in
 `backup=('etc/alfc/alfc.config.json')`), installs a desktop launcher entry at
 `/usr/share/applications/alfc.desktop`, and places docs and license files under
 the usual `/usr/share` locations. Widget and Omarchy scripts retain their
 executable permission; both desktop integrations are opt-in and installed in
 each user's account. The documentation directory preserves
-root/common/widget/AUR Markdown paths so relative links in the installed README
+root/common/plasmoid/AUR Markdown paths so relative links in the installed README
 remain usable. The optional [Omarchy integration](../OMARCHY.md) helpers and
 Quickshell module are staged under `/usr/lib/alfc/omarchy`; the packaged Plasma
 protocol guard remains available for its user-session installer. Both installers
@@ -85,6 +87,15 @@ Do not run the manual `/opt/alfc` installer over an AUR installation. The manual
 installer rejects a command owned by another installation; use pacman to remove
 or update the AUR package instead.
 
+### Packaging-source licensing
+
+Following Arch Linux
+[RFC-0040](https://rfc.archlinux.page/0040-license-package-sources/), AUR
+packaging sources (`PKGBUILD`, `alfc.install`, hooks, helper scripts, and
+`LICENSE`) are submitted under `0BSD` (SPDX) while the upstream ALFC software
+remains licensed under `MIT`. The `LICENSE` file in this directory contains the
+0BSD text.
+
 ## Prepare and verify a release
 
 1. Package stable releases only: `pkgver` cannot contain a hyphen, so prerelease
@@ -102,14 +113,23 @@ or update the AUR package instead.
 5. Validate service start, stop, upgrade, preserved `/etc/alfc/alfc.config.json`
    configuration, desktop launcher entry, and optional widget/Omarchy
    installation on supported hardware before publishing.
-6. Packaging-source licensing: following Arch Linux
-   [RFC-0040](https://rfc.archlinux.page/0040-license-package-sources/), AUR
-   packaging sources (`PKGBUILD`, `alfc.install`, hooks, and helper scripts) are
-   submitted under `0BSD` (SPDX) while the upstream ALFC software remains
-   licensed under `MIT`.
+
+### Pre-submission verification
+
+Before submitting or updating `alfc-bin`, verify the packaged documentation
+tree and generated unit in addition to the build checks above:
+
+- Extract the built package into a temporary root and run `python3
+tools/check_docs.py` against `usr/share/doc/alfc-bin`; every installed
+  Markdown link and anchor must resolve without source-tree files.
+- Render `usr/lib/systemd/system/alfc.service` from the archive template and
+  verify it matches the expected reference/`systemd-analyze verify` result.
+- Confirm `backup=('etc/alfc/alfc.config.json')` is present, no `'SKIP'` or
+  prerelease `pkgver` remains, `.SRCINFO` matches `PKGBUILD`, and `namcap`
+  reports no unresolved package errors.
 
 For the first submission, clone `ssh://aur@aur.archlinux.org/alfc-bin.git` and
-copy these five checked-in files from this checkout — **do not copy
+copy these six checked-in files from this checkout — **do not copy
 `aur/alfc.service`** (it is generated from the archive template during
 `package()`):
 
@@ -118,10 +138,12 @@ copy these five checked-in files from this checkout — **do not copy
 - `alfc-stop-service.hook`
 - `alfc-package-stop`
 - `alfc.desktop`
+- `LICENSE`
 
 Generate `.SRCINFO` in that AUR checkout (`makepkg --printsrcinfo > .SRCINFO`),
-commit those **six** files (`PKGBUILD`, `.SRCINFO`, `alfc.install`,
-`alfc-stop-service.hook`, `alfc-package-stop`, `alfc.desktop`), and push it.
+commit those **seven** files (`PKGBUILD`, `.SRCINFO`, `alfc.install`,
+`alfc-stop-service.hook`, `alfc-package-stop`, `alfc.desktop`, `LICENSE`), and
+push it.
 Later updates follow the same version/checksum/source-info sequence. Do not
 assume a path such as `../PKGBUILD` points back to this repository after cloning
 elsewhere.
@@ -141,13 +163,16 @@ journalctl -u alfc -f
 ```
 
 The UI is at `http://localhost:5522` (or launch it from your desktop app menu
-via the installed `ALFC` desktop entry); explicit IPv4 and IPv6 loopback URLs
-also work when the respective address family is available. Configuration lives
-at `/etc/alfc/alfc.config.json`. Install the optional KDE widget or Omarchy bar
+via the installed `ALFC` desktop entry). IPv4 loopback is required for backend
+startup; `http://127.0.0.1:5522` always works, and `http://[::1]:5522` works
+when the optional IPv6 listener can bind. Configuration lives at
+`/etc/alfc/alfc.config.json`. Install the optional KDE widget and/or Omarchy bar
 module as the desktop user:
 
 ```sh
+# KDE Plasma 6 widget (optional)
 /usr/lib/alfc/plasmoid/install.sh
+# Omarchy bar module (optional)
 /usr/lib/alfc/omarchy/install.sh
 ```
 
@@ -158,6 +183,24 @@ the desktop user before removing the package. If the package has already been
 removed, use `plasmoid/uninstall.sh` or `omarchy/uninstall.sh` from an extracted
 ALFC release. These helpers check installed identity before changing files and
 require Python 3.
+
+### Migrating between manual and package installs
+
+Do not run both installations concurrently. They share the `alfc` service name
+and can leave conflicting unit definitions:
+
+1. **Manual `/opt/alfc` to `alfc-bin`:** Run the manual uninstaller
+   (`/opt/alfc/uninstall.sh`) as root; it stops and removes the manual unit while
+   preserving `/opt/alfc/alfc.config.json`. Copy that file to
+   `/etc/alfc/alfc.config.json` if you want to keep your settings, then install
+   `alfc-bin` and confirm `systemctl show alfc -p FragmentPath` reports
+   `/usr/lib/systemd/system/alfc.service`. A leftover
+   `/etc/systemd/system/alfc.service` shadows the packaged unit and makes the
+   package stop hook refuse to proceed.
+2. **`alfc-bin` to manual `/opt/alfc`:** Remove `alfc-bin` with pacman (back up
+   `/etc/alfc/alfc.config.json` if desired), confirm the vendor unit is gone,
+   install the manual release with its `install.sh`, and copy the saved config
+   to `/opt/alfc/alfc.config.json` before starting the service.
 
 Pacman preserves a modified `/etc/alfc/alfc.config.json` as
 `/etc/alfc/alfc.config.json.pacsave` on ordinary removal; `--nosave` suppresses

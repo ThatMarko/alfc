@@ -6,11 +6,13 @@ import type {
 } from "../../common/types";
 import { MessageToClientKind, MessageToServerKind } from "../../common/types";
 import { applyFixedFan, fanControl } from "../fan-control/index";
+import { FanWriteBusyError, FanWriteTimeoutError } from "../fan-control/errors";
 import { getCall, setCall, tune } from "../native/index";
 import { persistState, state } from "../state/index";
 import {
   publishActivity,
   publishState,
+  RAW_CALL_WAIT_MS,
   setServer,
   setServers,
   startWebSocketShutdown,
@@ -1167,6 +1169,50 @@ describe("websocket contract", () => {
     });
   });
 
+  it("preserves the specific unconfirmed response when a manual fan write times out", async () => {
+    const ws = createSocket();
+    state.doFixedSpeed = true;
+    mockedApplyFixedFan.mockRejectedValueOnce(new FanWriteTimeoutError());
+
+    await dispatchMessage(ws, {
+      kind: MessageToServerKind.FixedPercentage,
+      methodId: "fixed-timeout",
+      methodName: "SetFixedPercentage",
+      data: 70,
+    });
+
+    expect(state.fixedPercentage).toBe(DEFAULT_STATE.fixedPercentage);
+    expect(mockedPersistState).not.toHaveBeenCalled();
+    expect(server.publish).not.toHaveBeenCalled();
+    expect(getLastSentJson(ws)).toEqual({
+      kind: MessageToClientKind.Error,
+      methodId: "fixed-timeout",
+      methodName: "SetFixedPercentage",
+      data: "INTERNAL_ERROR: Manual fan write timed out; output is unconfirmed and the hardware write may still complete",
+    });
+  });
+
+  it("preserves the specific busy response when a previous manual fan write is unconfirmed", async () => {
+    const ws = createSocket();
+    mockedApplyFixedFan.mockRejectedValueOnce(new FanWriteBusyError());
+
+    await dispatchMessage(ws, {
+      kind: MessageToServerKind.DoFixedSpeed,
+      methodId: "fixed-busy",
+      methodName: "SetDoFixedSpeed",
+      data: true,
+    });
+
+    expect(state.doFixedSpeed).toBe(DEFAULT_STATE.doFixedSpeed);
+    expect(mockedPersistState).not.toHaveBeenCalled();
+    expect(getLastSentJson(ws)).toEqual({
+      kind: MessageToClientKind.Error,
+      methodId: "fixed-busy",
+      methodName: "SetDoFixedSpeed",
+      data: "INTERNAL_ERROR: A previous fan write is still unconfirmed; wait for it to complete before trying again",
+    });
+  });
+
   it("rejects invalid fixedpercentage ranges", async () => {
     const ws = createSocket();
 
@@ -1186,7 +1232,7 @@ describe("websocket contract", () => {
       kind: MessageToClientKind.Error,
       methodId: "fixed-out-of-range",
       methodName: "SetFixedPercentage",
-      data: "INVALID_RANGE: fixedpercentage must be an integer from 0 to 100",
+      data: "INVALID_RANGE: fixedpercentage must be between 0 and 100 (got 140)",
     });
   });
 
@@ -1218,7 +1264,41 @@ describe("websocket contract", () => {
       kind: MessageToClientKind.Error,
       methodId: "fan-table-invalid",
       methodName: "SetFanTable",
-      data: "INVALID_PAYLOAD: fantable requires ascending CPU and GPU tables with speeds from 0 to 100 that do not decrease and reach at least 85% by 90°C",
+      data: "INVALID_PAYLOAD: fantable CPU table: temperatures must be strictly ascending",
+    });
+  });
+
+  it("reports the specific fan-table validation reason for too many rows", async () => {
+    const ws = createSocket();
+    const cpu = Array.from(
+      { length: 17 },
+      (_, index) => [index, 90] as [number, number],
+    );
+
+    dispatchMessage(ws, {
+      kind: MessageToServerKind.FanTable,
+      methodId: "fan-table-too-many",
+      methodName: "SetFanTable",
+      data: {
+        cpu,
+        gpu: [
+          [40, 15],
+          [83, 50],
+          [88, 100],
+        ],
+      },
+    });
+
+    await vi.waitFor(() => {
+      expect(ws.send).toHaveBeenCalledTimes(1);
+    });
+
+    expect(state.cpuFanTable).toEqual(DEFAULT_STATE.cpuFanTable);
+    expect(getLastSentJson(ws)).toEqual({
+      kind: MessageToClientKind.Error,
+      methodId: "fan-table-too-many",
+      methodName: "SetFanTable",
+      data: "INVALID_PAYLOAD: fantable CPU table: must contain at most 16 entries (got 17)",
     });
   });
 
@@ -1472,7 +1552,6 @@ describe("websocket contract", () => {
       .mockImplementation(() => undefined);
     try {
       const ws = createSocket();
-      // Force an exception outside handleMessage's inner try/catch (inside sendError).
       ws.getBufferedAmount.mockImplementation(() => {
         throw new Error("socket already destroyed");
       });
@@ -1483,7 +1562,143 @@ describe("websocket contract", () => {
         }),
       ).resolves.toBeUndefined();
       expect(warnSpy).toHaveBeenCalledWith(
-        "[WebSocket] Failed to handle message:",
+        "[WebSocket] Failed to inspect socket state:",
+        expect.any(Error),
+      );
+      expect(ws.terminate).toHaveBeenCalledOnce();
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("bounds raw get, set, and tune calls so a stalled adapter cannot wedge the queue", async () => {
+    vi.useFakeTimers();
+    const warnSpy = vi
+      .spyOn(console, "warn")
+      .mockImplementation(() => undefined);
+    const stalled = () => new Promise<never>(() => undefined);
+    try {
+      const ws = createSocket();
+      mockedGetCall.mockReturnValueOnce(stalled());
+      const getRequest = dispatchMessage(ws, {
+        kind: MessageToServerKind.Get,
+        methodId: "70",
+        methodName: "GetCPUFanDuty",
+        requestId: "get-timeout",
+      });
+      await vi.advanceTimersByTimeAsync(RAW_CALL_WAIT_MS);
+      await getRequest;
+      expect(getLastSentJson(ws)).toEqual({
+        kind: MessageToClientKind.Error,
+        methodId: "70",
+        methodName: "GetCPUFanDuty",
+        requestId: "get-timeout",
+        data: "INTERNAL_ERROR: An unexpected error occurred",
+      });
+
+      mockedSetCall.mockReturnValueOnce(stalled());
+      const setRequest = dispatchMessage(ws, {
+        kind: MessageToServerKind.Set,
+        methodId: "129",
+        methodName: "SetAIBoostStatus",
+        data: { Data: 0 },
+        requestId: "set-timeout",
+      });
+      await vi.advanceTimersByTimeAsync(RAW_CALL_WAIT_MS);
+      await setRequest;
+      expect(state.gpuBoost).toBe(DEFAULT_STATE.gpuBoost);
+      expect(getLastSentJson(ws)).toEqual({
+        kind: MessageToClientKind.Error,
+        methodId: "129",
+        methodName: "SetAIBoostStatus",
+        requestId: "set-timeout",
+        data: "INTERNAL_ERROR: An unexpected error occurred",
+      });
+
+      mockedTune.mockReturnValueOnce(stalled());
+      const tuneRequest = dispatchMessage(ws, {
+        kind: MessageToServerKind.Tune,
+        data: { pl1: 45, pl2: 95 },
+        requestId: "tune-timeout",
+      });
+      await vi.advanceTimersByTimeAsync(RAW_CALL_WAIT_MS);
+      await tuneRequest;
+      expect(state.pl1).toBe(DEFAULT_STATE.pl1);
+      expect(getLastSentJson(ws)).toEqual({
+        kind: MessageToClientKind.Error,
+        requestId: "tune-timeout",
+        data: "INTERNAL_ERROR: An unexpected error occurred",
+      });
+
+      await dispatchMessage(ws, "ping");
+      expect(ws.send).toHaveBeenLastCalledWith("pong");
+      expect(warnSpy).toHaveBeenCalledTimes(3);
+    } finally {
+      warnSpy.mockRestore();
+      vi.clearAllTimers();
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps a committed mutation successful when a publisher throws", async () => {
+    const warnSpy = vi
+      .spyOn(console, "warn")
+      .mockImplementation(() => undefined);
+    try {
+      const ws = createSocket();
+      openSocket(ws);
+      server.publish.mockImplementationOnce(() => {
+        throw new Error("publish failed");
+      });
+      await dispatchMessage(ws, {
+        kind: MessageToServerKind.FixedPercentage,
+        data: 70,
+        requestId: "publisher-failure",
+      });
+      expect(state.fixedPercentage).toBe(70);
+      expect(getLastSentJson(ws)).toEqual({
+        kind: MessageToClientKind.Success,
+        requestId: "publisher-failure",
+        data: 70,
+      });
+      expect(warnSpy).toHaveBeenCalledWith(
+        "[WebSocket] Failed to publish message:",
+        expect.any(Error),
+      );
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("contains bad socket setup and activity subscription failures", async () => {
+    const warnSpy = vi
+      .spyOn(console, "warn")
+      .mockImplementation(() => undefined);
+    try {
+      const brokenOpen = createSocket();
+      brokenOpen.subscribe.mockImplementationOnce(() => {
+        throw new Error("subscribe failed");
+      });
+      expect(() =>
+        websocketHandlers.open(
+          brokenOpen as unknown as import("bun").ServerWebSocket<unknown>,
+        ),
+      ).not.toThrow();
+      expect(brokenOpen.terminate).toHaveBeenCalledOnce();
+
+      const brokenActivity = createSocket();
+      openSocket(brokenActivity);
+      brokenActivity.subscribe.mockImplementationOnce(() => {
+        throw new Error("activity subscribe failed");
+      });
+      await expect(
+        dispatchMessage(brokenActivity, {
+          kind: MessageToServerKind.RegisterActivitySocket,
+        }),
+      ).resolves.toBeUndefined();
+      expect(brokenActivity.terminate).toHaveBeenCalledOnce();
+      expect(warnSpy).toHaveBeenCalledWith(
+        "[WebSocket] Failed to subscribe client:",
         expect.any(Error),
       );
     } finally {

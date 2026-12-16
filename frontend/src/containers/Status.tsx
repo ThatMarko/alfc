@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { FanControlActivity } from "../../../common/types";
 import {
   tableToCurvePoints,
@@ -25,9 +25,19 @@ export function Status({ disabled }: { disabled: boolean }) {
     null,
   );
   const [thermalLatched, setThermalLatched] = useState(false);
+  const settingsKey = state
+    ? JSON.stringify([
+        state.cpuFanTable,
+        state.gpuFanTable,
+        state.doFixedSpeed,
+        state.fixedPercentage,
+      ])
+    : "";
+  const [activitySettingsKey, setActivitySettingsKey] = useState("");
 
   if (readings !== lastReadings) {
     setLastReadings(readings);
+    setActivitySettingsKey(settingsKey);
     if (!readings || sensorFailure) {
       if (thermalLatched) setThermalLatched(false);
     } else {
@@ -40,7 +50,9 @@ export function Status({ disabled }: { disabled: boolean }) {
     }
   }
 
+  const activityMatchesSettings = activitySettingsKey === settingsKey;
   const fixedRetainingPresetOnSensorFailure =
+    activityMatchesSettings &&
     sensorFailure &&
     state?.doFixedSpeed === true &&
     state.fixedPercentage > 0 &&
@@ -53,7 +65,7 @@ export function Status({ disabled }: { disabled: boolean }) {
     ? Math.max(readings.avgCPUTemp, readings.avgGPUTemp)
     : null;
 
-  const expectedNormalTarget = (() => {
+  const expectedNormalTarget = useMemo(() => {
     if (!readings || !state) return null;
     if (state.doFixedSpeed) return state.fixedPercentage;
     const cpuTarget = targetSpeedAt(
@@ -67,7 +79,7 @@ export function Status({ disabled }: { disabled: boolean }) {
       false,
     );
     return Math.max(cpuTarget, gpuTarget);
-  })();
+  }, [readings, state]);
 
   const inferredThermalOverride =
     readings !== null &&
@@ -75,9 +87,10 @@ export function Status({ disabled }: { disabled: boolean }) {
     !disabled &&
     maxTemp !== null &&
     maxTemp >= CRITICAL_RELEASE_C &&
-    Math.round(readings.target) === 100 &&
+    readings.target === 100 &&
     expectedNormalTarget !== null &&
-    expectedNormalTarget < 100;
+    expectedNormalTarget < 100 &&
+    activityMatchesSettings;
 
   const criticalThermalOverride =
     readings !== null &&
@@ -171,9 +184,11 @@ export function Status({ disabled }: { disabled: boolean }) {
       )}
       {sensorFailure && (
         <p className="telemetry-notice" role="alert">
-          {fixedRetainingPresetOnSensorFailure
-            ? "Sensor error. Temperature readings are stale. Fixed mode retains your configured fan speed while sensors are unavailable."
-            : "Sensor error. Temperature readings are stale. The backend is applying its fail-hot sensor failure policy while sensors are unavailable."}
+          {!activityMatchesSettings
+            ? "Sensor error. Temperature readings are stale. Settings changed; waiting for updated sensor-failure telemetry."
+            : fixedRetainingPresetOnSensorFailure
+              ? "Sensor error. Temperature readings are stale. Fixed mode retains your configured fan speed while sensors are unavailable."
+              : "Sensor error. Temperature readings are stale. The backend is applying its fail-hot sensor failure policy while sensors are unavailable."}
         </p>
       )}
       {criticalThermalOverride && maxTemp !== null && (

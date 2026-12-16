@@ -151,13 +151,17 @@ jobs:
           # Validate staged release documentation links and anchors
           python3 tools/check_docs.py "${RELEASE_DIR}"
 
-          # Create archive
-          tar -czf "${RELEASE_DIR}.tar.gz" "${RELEASE_DIR}"
+          # Normalize timestamps and create a deterministic archive
+          SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git log -1 --pretty=%ct 2>/dev/null || echo 0)}"
+          find "${RELEASE_DIR}" -exec touch -h -d "@${SOURCE_DATE_EPOCH}" {} +
+          tar --sort=name --mtime="@${SOURCE_DATE_EPOCH}" --owner=0 --group=0 --numeric-owner -cf - "${RELEASE_DIR}" | gzip -n > "${RELEASE_DIR}.tar.gz"
 
           # Also create standalone .plasmoid for KDE Store
-          cd plasmoid/package
-          zip -r "../../org.kde.alfc.plasmoid" .
-          cd ../..
+          STAGE_DIR="$(mktemp -d)"
+          cp -r plasmoid/package/. "${STAGE_DIR}/"
+          PLASMOID_ARCHIVE="${PWD}/org.kde.alfc.plasmoid"
+          SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH}" bun tools/zip-release.ts "${STAGE_DIR}" "${PLASMOID_ARCHIVE}"
+          rm -rf "${STAGE_DIR}"
 
       - name: Upload Linux artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -289,6 +293,15 @@ jobs:
           cp aur/README.md "${RELEASE_DIR}/aur/"
           cp assets/screenshot.png "${RELEASE_DIR}/assets/"
 
+          SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git log -1 --pretty=%ct 2>/dev/null || echo 0)}"
+          find "${RELEASE_DIR}" -exec touch -h -d "@${SOURCE_DATE_EPOCH}" {} +
+
+      - name: Validate staged Windows documentation links and anchors
+        shell: bash
+        env:
+          ALFC_RELEASE_VERSION: ${{ steps.version.outputs.version }}
+        run: python tools/check_docs.py "alfc-${ALFC_RELEASE_VERSION}-windows-x64"
+
       - name: Create zip
         shell: bash
         env:
@@ -296,7 +309,8 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="$ALFC_RELEASE_VERSION"
-          7z a "alfc-${VERSION}-windows-x64.zip" "alfc-${VERSION}-windows-x64"
+          SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git log -1 --pretty=%ct 2>/dev/null || echo 0)}"
+          SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH" bun tools/zip-release.ts "alfc-${VERSION}-windows-x64" "alfc-${VERSION}-windows-x64.zip" --root "alfc-${VERSION}-windows-x64"
 
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -306,8 +320,11 @@ jobs:
           if-no-files-found: error
           path: alfc-*-windows-x64.zip
 
+  client-checks:
+    uses: ./.github/workflows/ci.yml
+
   publish:
-    needs: [build-linux, build-windows]
+    needs: [build-linux, build-windows, client-checks]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

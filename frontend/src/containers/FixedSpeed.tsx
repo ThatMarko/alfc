@@ -4,6 +4,7 @@ import {
   useBackendCommand,
   useBackendDraft,
   useBackendState,
+  useFocusRestoreWhenEnabled,
 } from "../utils/useWebSocket";
 import { parseIntegerInRange, validationToast } from "../utils/misc";
 
@@ -16,6 +17,9 @@ export function FixedSpeed({ disabled }: { disabled: boolean }) {
     String(state?.fixedPercentage ?? 0),
   );
   const { isPending: isApplying, runCommand } = useBackendCommand();
+  const formRef = useFocusRestoreWhenEnabled<HTMLFormElement>(
+    isConnected && state?.isFanControlAvailable !== false,
+  );
   if (!state) return null;
 
   const isDisabled = disabled || !isConnected;
@@ -38,6 +42,7 @@ export function FixedSpeed({ disabled }: { disabled: boolean }) {
 
   const onReset = () => {
     if (isDisabled || isApplying || !hasUnsavedChanges) return;
+    inputRef.current?.focus();
     setFixedPercentage(String(state.fixedPercentage));
   };
 
@@ -60,6 +65,7 @@ export function FixedSpeed({ disabled }: { disabled: boolean }) {
 
   return (
     <form
+      ref={formRef}
       id="fixed-speed-preset"
       tabIndex={-1}
       noValidate
@@ -89,7 +95,7 @@ export function FixedSpeed({ disabled }: { disabled: boolean }) {
             ref={inputRef}
             type="number"
             name="percentage"
-            aria-label="Fixed fan speed percentage"
+            aria-label="Fan target (%) — fixed fan speed percentage"
             aria-invalid={validationError !== null || undefined}
             aria-describedby={describedBy}
             disabled={isDisabled || isApplying}
@@ -103,7 +109,7 @@ export function FixedSpeed({ disabled }: { disabled: boolean }) {
           <input
             type="range"
             className="fixed-speed-slider"
-            aria-label="Fixed fan speed slider"
+            aria-label="Fan target (%) — fixed fan speed slider"
             aria-valuetext={`${sliderValue}%`}
             aria-describedby={describedBy}
             disabled={isDisabled || isApplying}
@@ -134,7 +140,9 @@ export function FixedSpeed({ disabled }: { disabled: boolean }) {
         </div>
         {isZeroSelected && (
           <p id="fixed-speed-zero-caution" className="field-caution">
-            0% stops both fans until the 95°C emergency override engages.
+            0% stops both fans only while healthy temperatures are confirmed;
+            startup, sensor failure, and critical temperatures use a fail-hot or
+            emergency speed.
           </p>
         )}
         {validationError && (

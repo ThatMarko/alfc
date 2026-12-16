@@ -9,6 +9,17 @@ Current mainline findings and freshly executed checks are recorded separately in
 [MAINTENANCE_REVIEW.md](MAINTENANCE_REVIEW.md). A package version, passing fixture,
 or native compile does not certify physical laptop support.
 
+## Contents
+
+- [Scope and review method](#scope-and-review-method)
+- [Corrected contracts and defects](#corrected-contracts-and-defects)
+- [Pre-merge toolchain and repeatable checks](#pre-merge-toolchain-and-repeatable-checks)
+- [Follow-up UI and implementation review](#follow-up-ui-and-implementation-review)
+- [Experimental Windows CPU tuning boundary](#experimental-windows-cpu-tuning-boundary)
+- [Historical pre-merge verification results](#historical-pre-merge-verification-results)
+- [Authoritative grounding](#authoritative-grounding)
+- [Remaining physical release gates](#remaining-physical-release-gates)
+
 ## Scope and review method
 
 The audit began from the 169-file tracked inventory at `d8b95ec`. Every tracked
@@ -38,6 +49,8 @@ LAN access were removed. Historical model reports are explicitly separated from
 current-binding certification. Community conduct policy and attribution remain
 intact, with project/reporting links clarified.
 
+[Back to top](#contents)
+
 ## Corrected contracts and defects
 
 - Current clients require protocol 1.1 request IDs within major 1. The server
@@ -54,7 +67,8 @@ intact, with project/reporting links clarified.
   error/restart guidance remains visible with fresh telemetry.
 - Fixed fan recovery retries unknown writes even while temperature reads fail.
   Cooling counters are reset appropriately. Targets and unconfirmed output are
-  distinct; both clients mark telemetry stale after ten seconds.
+  distinct; both then-shipped clients (web UI and Plasma widget) mark telemetry
+  stale after ten seconds.
 - Automatic startup uses the highest configured fan target until temperatures
   are known, then applies the measured curve target on its first valid collection.
   It no longer lowers a hot laptop's fans before reading its temperatures.
@@ -74,8 +88,14 @@ intact, with project/reporting links clarified.
   proceed after a failed service stop, preserves settings, and protects another
   installation's command link. Local tar creation uses separate staging.
 
+[Back to top](#contents)
+
 ## Pre-merge toolchain and repeatable checks
 
+The toolchain numbers and dependency notes below are a 2026-10-14 pre-merge
+snapshot. Current toolchain guidance lives in
+[CONTRIBUTING.md](CONTRIBUTING.md#toolchain-and-development); later changes are
+recorded in [MAINTENANCE_REVIEW.md](MAINTENANCE_REVIEW.md).
 Bun 1.4.3 was confirmed as the latest stable npm release during the 2026-10-14
 audit (later updated to Bun 1.4.5 in `package.json` and workflows). Node.js 24.11 or newer within major 24 runs development
 tooling; production executables embed Bun. The root Node engine matches the
@@ -86,14 +106,17 @@ The Hoplite setup retains the requested APT/Git LFS provisioning before frozen
 installation; this is a cloud development step, not a production dependency.
 Vitest 5.0.4 and lint-staged 17.6.0
 replace the vulnerable older toolchain. The unused deletion dependency was
-replaced with exact workspace cache deletion, and source-map-js was patched.
-No advisory was suppressed.
+replaced with exact workspace cache deletion, and the vulnerable dependency was
+updated to stock `source-map-js` 1.2.2. No advisory was suppressed.
 
-The 2026-10-14 package review upgrades React/React DOM to 19.3.1, Vite to
+The 2026-10-14 package review upgraded React/React DOM to 19.3.1, Vite to
 8.3.4, its React plugin to 6.1.2, Babel to 8.0.7, ESLint to 10.12.0, and
-Playwright to 1.64.1. Vite 8 uses Rolldown, so the Emotion transform now uses
-`@rolldown/plugin-babel` and only processes TSX. The Node minimum is 24.11 for
-Babel 8. Floating UI replaces the single Reactstrap tooltip, the fan-mode
+Playwright to 1.64.1. At that revision Vite 8 used Rolldown, so the Emotion
+transform used `@rolldown/plugin-babel` only for TSX, and Node 24.11 was the
+minimum for Babel 8. That Babel/Emotion dependency and plugin were later removed
+in `d80eef2`; the current Vite config uses only the React plugin, and
+[CONTRIBUTING.md](CONTRIBUTING.md#toolchain-and-development) records the current
+Node 24.11 floor. Floating UI replaces the single Reactstrap tooltip, the fan-mode
 button is native HTML, and unused Bootstrap is removed. React Toastify uses its
 supported unstyled entry with the existing static stylesheet, avoiding duplicate
 runtime CSS injection. The frontend follows Vite 8's documented
@@ -119,7 +142,8 @@ be replacement-decoded into otherwise valid commands. Production and actual Bun
 socket fixtures share the same 64 KiB input and 1 MiB output-pressure settings.
 The web client sends on its validated current socket, rejects closed/busy
 transports immediately, ignores superseded connection callbacks, and retries
-only after close. Both clients cap outstanding commands at 64. Compiled servers
+only after close. Both then-shipped clients (web UI and Plasma widget) cap
+outstanding commands at 64. Compiled servers
 explicitly disable ambient working-directory `.env` and `bunfig.toml` loading;
 a real compile-and-run fixture checks this alongside embedded worker RPC and
 resource paths.
@@ -183,6 +207,8 @@ Linux CI also runs C++ packing and C# export fixtures. Windows CI builds the
 actual WMI DLL with MSVC and executes the COM completion/integer-decoder harness
 without a firmware provider. [RELEASING.md](RELEASING.md) describes complete
 archives and the distinction between standard and experimental CPUOC packaging.
+
+[Back to top](#contents)
 
 ## Follow-up UI and implementation review
 
@@ -261,6 +287,8 @@ The original PR description contained historical test counts and unmeasured
 nanosecond/CPU/memory comparisons. Those claims are not evidence for this
 implementation; the checks and physical release gates here supersede them.
 
+[Back to top](#contents)
+
 ## Experimental Windows CPU tuning boundary
 
 The shipped `IntelOverclockingSDK.dll` is managed AnyCPU .NET Framework 4
@@ -282,6 +310,8 @@ unverifiable rollback. Real XTU/driver execution remains unverified. A deployabl
 replacement needs a supported runtime boundary and complete licensed dependencies.
 NativeAOT libraries cannot be explicitly unloaded; their owning worker remains
 loaded until process exit.
+
+[Back to top](#contents)
 
 ## Historical pre-merge verification results
 
@@ -314,6 +344,8 @@ These results were recorded before the merge; they are not fresh mainline test
 results. Tests using controlled native fixtures do not access real firmware or
 Intel drivers. Review the linked baseline CI run for its actual Linux/Windows
 outcomes, including MSVC and the Windows COM regression executable.
+
+[Back to top](#contents)
 
 ## Authoritative grounding
 
@@ -355,6 +387,8 @@ When documentation sites were blocked, official upstream source and installed
 declarations were used. Vendor SDK inspection establishes its contract and
 missing dependencies, not driver compatibility.
 
+[Back to top](#contents)
+
 ## Remaining physical release gates
 
 1. Exercise fan, temperature, and supported GPU calls on compatible Windows and
@@ -369,3 +403,5 @@ missing dependencies, not driver compatibility.
 A JavaScript watchdog cannot cancel firmware, kernel ACPI, or a native driver
 call already executing. Hardware recovery and BIOS handoff cannot be guaranteed
 for a hung device. No timing comparison here is a physical performance benchmark.
+
+[Back to top](#contents)

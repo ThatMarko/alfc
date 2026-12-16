@@ -2,7 +2,20 @@
 
 The current server emits **protocol 1.1**. This matrix describes the shipped
 source, not a hardware certification or a promise about every historical binary.
-See [PROTOCOL.md](PROTOCOL.md) for the exact envelope, constraints, and errors.
+See [PROTOCOL.md](PROTOCOL.md) for the normative wire contract, exact envelope,
+constraints, and errors; this matrix summarizes compatibility scope and client
+or platform differences. "Client" means the React web UI, the KDE Plasma widget,
+or the optional Omarchy status module unless a row names one specifically.
+
+## Contents
+
+- [Client compatibility](#client-compatibility)
+- [Capability-dependent behavior](#capability-dependent-behavior)
+- [Native platform support](#native-platform-support)
+- [Optional fields and evolution](#optional-fields-and-evolution)
+- [Validation and release evidence](#validation-and-release-evidence)
+
+[Back to top](#contents)
 
 ## Client compatibility
 
@@ -10,7 +23,7 @@ See [PROTOCOL.md](PROTOCOL.md) for the exact envelope, constraints, and errors.
 | ---------------------------------------- | ------------------------------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
 | Current React web UI                     | 1.1 and later major-1 minors                | Modern desktop browser on Linux or Windows | Managed fan mode/percentage/curves, CPU tuning, GPU boost, telemetry, and web-only raw diagnostics.                                   |
 | Current Plasma widget                    | 1.1 and later major-1 minors                | KDE Plasma 6 on Linux                      | The same primary managed controls and telemetry, with panel, tray, and desktop presentations.                                         |
-| Omarchy status/launcher module           | 1.1 and later major-1 minors                | Omarchy 4.0.4/4.5.0 Quickshell on Linux    | Read-only validated status and telemetry, plus a user-session launcher for the existing web controls; no hardware mutations.          |
+| Omarchy status/launcher module           | 1.1 and later major-1 minors                | Omarchy 4.0.4–4.6.0 Quickshell on Linux    | Read-only validated status and telemetry, plus a user-session launcher for the existing web controls; no hardware mutations.          |
 | Older/custom clients without `requestId` | The 1.1 server still accepts their envelope | Local WebSocket client                     | Must obey current method/payload validation; responses can echo method metadata, but safe correlation is the client's responsibility. |
 | Current clients with a 1.0 server        | Unsupported                                 | Any                                        | Current clients require the request correlation introduced in 1.1 and reject the snapshot.                                            |
 
@@ -38,9 +51,10 @@ does not establish laptop firmware compatibility.
 
 The local `/ws` and `/ws/` endpoints are equivalent and enforce the same GET and
 Origin policy. The shipped browser UI requires plain HTTP on the local hostname
-and backend port 5522 (Vite uses port 3000 for its page in development). Widget
-URL parsing also accepts other ports, TLS schemes, and prefixes, but this does
-not establish a supported HTTPS, proxy, or remote browser deployment.
+and backend port 5522 (Vite uses port 3000 for its page in development). The Plasma widget's URL parsing also accepts other ports, TLS schemes, and
+prefixes; the Omarchy module accepts only its three documented loopback `/ws`
+endpoints. Neither establishes a supported HTTPS, proxy, or remote browser
+deployment.
 
 The server accepts JSON requests in text frames and valid UTF-8 binary frames,
 and sends responses in text frames. Malformed UTF-8 binary input receives
@@ -53,6 +67,8 @@ reply also retires its connection; clients reconnect without replaying writes.
 A client accepting a major-1 minor version still requires the documented base
 fields and valid values. Unknown optional fields are ignored. Malformed version
 strings, protocol 1.0, and other major versions are rejected by current guards.
+
+[Back to top](#contents)
 
 ## Capability-dependent behavior
 
@@ -67,7 +83,8 @@ Current servers initialize and report capability booleans from the running nativ
 services. Capability flags describe backend availability, not a guarantee that
 firmware will accept every later operation. Runtime failures can downgrade them
 and push new state. Configuration files cannot override capabilities or inject a
-restart warning; those fields are never persisted.
+restart warning; those fields are never persisted. The full snapshot field list
+and persisted defaults are in [PROTOCOL.md](PROTOCOL.md#state-snapshot-schema).
 
 Production atomic saves preserve existing POSIX permission bits and create
 missing settings privately. A leftover staging entry is removed by name and
@@ -78,26 +95,30 @@ still rejects the save. The active configuration is still broadcast with a
 
 `fixedPercentage` is an integer `0..100`; CPU limits are integer watts PL1
 `15..115`, PL2 `15..150`, with PL1 no higher than PL2.
-CPU/GPU curves accept non-empty, strictly ascending temperatures `0..110` and
+CPU/GPU curves accept non-empty, strictly ascending temperatures `0..90` and
 percentages `0..100`, including fractions, with non-decreasing speeds, at most
 16 entries, and a last entry reaching at least 85% by 90°C. These constraints are shared by the
-server, web UI, and widget. Errors use
+server, web UI, and Plasma widget. Errors use
 `INVALID_RANGE` or `INVALID_PAYLOAD`; `INVALID_DATA` and `INVALID_FAN_TABLE` are
 not emitted wire codes. When loading a persisted configuration on upgrade,
-fields that fail these bounds reset individually to safe defaults while
-independently valid settings are preserved. When upgrading separately installed
+field groups that fail these bounds reset to safe defaults while independently
+valid groups are preserved; `pl1` and `pl2` are validated as one pair and reset
+together if either is invalid. When upgrading separately installed
 Plasma or Omarchy clients alongside an existing service, upgrade the backend
 first or together so legacy settings are migrated before stricter clients
 validate incoming state snapshots.
 
 A configuration acknowledgement and the paired-command result in telemetry have
 different meanings. Stored inactive percentages and curves can be accepted before
-a later control cycle issues a new fan command. Both clients derive active
-configuration from state broadcasts and the last successfully acknowledged paired
-fan command from telemetry. `appliedSpeed` is a requested percentage, not actual
+a later control cycle issues a new fan command. The web UI and Plasma widget
+derive active configuration from state broadcasts and the last successfully
+acknowledged paired fan command from telemetry; the Omarchy module is read-only
+and displays validated state without sending hardware commands. `appliedSpeed` is a requested percentage, not actual
 RPM or proof of physical fan rotation. Raw RPM diagnostic reads are separate.
 `appliedSpeed: null` means a fan write is unconfirmed; it must not be displayed as
 a confirmed zero or maximum.
+
+[Back to top](#contents)
 
 ## Native platform support
 
@@ -122,19 +143,21 @@ than eight bytes before dispatch. Its ten-byte `SetDeepFan` input is unsupported
 ten-byte outputs such as `GetDeepFan` remain supported. Windows uses named WMI
 arguments and does not share that input limit.
 Direct raw fan setters are intentionally rejected with `MANAGED_FAN_CONTROL` to
-preserve the configuration/output relationship. The widget does not expose the
-raw diagnostics catalog.
+preserve the configuration/output relationship. The Plasma widget does not
+expose the raw diagnostics catalog.
+
+[Back to top](#contents)
 
 ## Optional fields and evolution
 
-| Field                              | Current contract                                                                                                                                                                                                                                                                 |
-| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `State.protocolVersion`            | Required string; current server value `"1.1"`. Current clients require major 1, minor at least 1.                                                                                                                                                                                |
-| State capability booleans          | Optional in the wire type for older snapshots; current servers populate them from initialization/runtime status.                                                                                                                                                                 |
-| `State.restartRequired`            | Optional runtime warning introduced in the current 1.1 implementation; never a saved preference.                                                                                                                                                                                 |
-| `FanControlActivity.sensorFailure` | Optional in the type; current control cycles emit a boolean. When true, temperatures are last-known. Fixed mode retains its chosen target (except 0%, which fails hot); automatic mode commands its highest configured target. At or above 95°C either mode commands full speed. |
-| `FanControlActivity.appliedSpeed`  | Number `0..100` or `null` when paired writes are unconfirmed.                                                                                                                                                                                                                    |
-| Request/response `requestId`       | Optional for server acceptance, required by current clients for safe command correlation. Server pushes do not contain it.                                                                                                                                                       |
+| Field                              | Current contract                                                                                                                                                                                                                                                     |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `State.protocolVersion`            | Required string; current server value `"1.1"`. Current clients require major 1, minor at least 1.                                                                                                                                                                    |
+| State capability booleans          | Optional in the wire type for older snapshots; current servers populate them from initialization/runtime status.                                                                                                                                                     |
+| `State.restartRequired`            | Optional runtime warning introduced in the current 1.1 implementation; never a saved preference.                                                                                                                                                                     |
+| `FanControlActivity.sensorFailure` | Optional; true means temperatures are last-known. Automatic mode fails hot; fixed mode keeps its target except 0%, which fails hot; at or above 95°C either mode commands full speed. See [telemetry details](PROTOCOL.md#telemetry-and-runtime-capability-changes). |
+| `FanControlActivity.appliedSpeed`  | Number `0..100` or `null` when paired writes are unconfirmed.                                                                                                                                                                                                        |
+| Request/response `requestId`       | Optional for server acceptance, required by current clients for safe command correlation. Server pushes do not contain it.                                                                                                                                           |
 
 Before the first successful temperature collection, no activity with fabricated
 measurements is emitted. Afterwards sensor failures reuse the last real averages
@@ -142,7 +165,8 @@ with `sensorFailure: true`; clients must present the failure rather than treat t
 numbers as current. Fixed output recovery does not depend on sensor recovery.
 Automatic startup uses the highest configured fan target until a valid collection
 allows its measured curve target to replace it. Fixed-mode startup retains the
-stored fixed percentage.
+stored fixed percentage except fixed 0%, which fails hot until the first healthy
+non-critical collection.
 
 Additive protocol changes may introduce optional fields or messages that older
 clients ignore. Changes that remove, rename, or change established required
@@ -150,6 +174,8 @@ fields need a major-version compatibility plan, coordinated clients, tests, and
 updated protocol documents. Tightening native input validation and reserving
 managed fan setters are intentional safety constraints; a raw client relying on
 arbitrary opcodes or direct fan writes must migrate to supported commands.
+
+[Back to top](#contents)
 
 ## Validation and release evidence
 
@@ -168,7 +194,9 @@ without proving physical fan, RAPL, WMI, or XTU operation.
 
 A release still needs recorded manual evidence for supported devices and desktop
 sessions: Plasma installation/upgrade, panel/tray/desktop presentation, recovery
-from a service restart, simultaneous web/widget changes, BIOS handoff on shutdown,
+from a service restart, simultaneous web UI and Plasma widget changes, BIOS handoff on shutdown,
 and real fan/power behavior on the target Linux/Windows systems. Build success,
 mocked FFI tests, and a headless QML test are not substitutes for those checks.
 See [PORTING_REVIEW.md](../PORTING_REVIEW.md) for the repository's validation scope.
+
+[Back to top](#contents)

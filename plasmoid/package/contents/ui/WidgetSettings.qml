@@ -20,7 +20,11 @@ QtObject {
     readonly property string webUiUrl: root.serverUrlValid
         ? root.deriveWebUiUrl(root.serverUrl, root.configuredWebUiUrl)
         : ""
-    readonly property int warningTemp: Plasmoid.configuration.warningTemp ?? 90
+    readonly property int warningTemp: {
+        const configured = Number(Plasmoid.configuration.warningTemp ?? 90)
+        if (!Number.isFinite(configured)) return 90
+        return Math.min(110, Math.max(50, Math.round(configured)))
+    }
     readonly property bool compactShowIcon: Boolean(Plasmoid.configuration.compactShowIcon)
 
     function normalizeServerUrl(value) {

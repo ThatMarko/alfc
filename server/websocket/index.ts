@@ -2,14 +2,17 @@ import type { Server, ServerWebSocket, WebSocketHandler } from "bun";
 import {
   type Args,
   type FanControlActivity,
-  type FanTable,
   MessageToClientKind,
   type MessageToServer,
   MessageToServerKind,
-  type State,
 } from "../../common/types";
-import { validateFanTable, validatePowerLimits } from "../../common/validation";
 import {
+  parsePowerLimits,
+  validateFanTable,
+  validateFixedPercentage,
+} from "../../common/validation";
+import {
+  argumentMaximum,
   getMethods,
   managedFanMethods,
   setMethods,
@@ -17,6 +20,7 @@ import {
 import { getCall, setCall, tune } from "../native/index";
 import { persistState, state } from "../state/index";
 import { applyFixedFan } from "../fan-control/index";
+import { isFanWriteError } from "../fan-control/errors";
 
 type Publisher = Pick<Server<unknown>, "publish">;
 let servers: readonly Publisher[] = [];
@@ -33,6 +37,7 @@ const rejectedSockets = new WeakSet<ServerWebSocket<unknown>>();
 // other clients need.
 const MAX_CONNECTIONS = 16;
 const MAX_QUEUED_PER_SOCKET = 4;
+export const RAW_CALL_WAIT_MS = 6_000;
 const queuedBySocket = new Map<ServerWebSocket<unknown>, number>();
 let backpressureCheck: ReturnType<typeof setTimeout> | undefined;
 // Binary WebSocket messages are Buffers by default. Buffer.toString() would
@@ -65,7 +70,9 @@ function retireSocket(ws: ServerWebSocket<unknown>) {
   // Remove before terminate: a close callback may run synchronously, or the
   // platform may deliver it later. Neither case should retain the slow peer.
   forgetSocket(ws);
-  if (ws.readyState === WebSocket.OPEN) {
+  try {
+    if (ws.readyState === WebSocket.OPEN) ws.terminate();
+  } catch {
     try {
       ws.terminate();
     } catch {
@@ -75,11 +82,17 @@ function retireSocket(ws: ServerWebSocket<unknown>) {
 }
 
 function enforceBackpressure(ws: ServerWebSocket<unknown>): boolean {
-  if (ws.readyState !== WebSocket.OPEN) {
-    forgetSocket(ws);
+  try {
+    if (ws.readyState !== WebSocket.OPEN) {
+      forgetSocket(ws);
+      return false;
+    }
+    if (ws.getBufferedAmount() < MAX_BACKPRESSURE_BYTES) return true;
+  } catch (error) {
+    console.warn("[WebSocket] Failed to inspect socket state:", error);
+    retireSocket(ws);
     return false;
   }
-  if (ws.getBufferedAmount() < MAX_BACKPRESSURE_BYTES) return true;
   retireSocket(ws);
   return false;
 }
@@ -123,7 +136,13 @@ function sendText(ws: ServerWebSocket<unknown>, message: string) {
 
 function publish(topic: string, message: string) {
   checkBackpressure();
-  for (const server of servers) server.publish(topic, message, false);
+  for (const server of servers) {
+    try {
+      server.publish(topic, message, false);
+    } catch (error) {
+      console.warn("[WebSocket] Failed to publish message:", error);
+    }
+  }
   checkBackpressure();
   scheduleBackpressureCheck();
 }
@@ -144,12 +163,44 @@ const requiredDataKinds = new Set<MessageToServerKind>([
   MessageToServerKind.Set,
 ]);
 
+const fanControlKinds = new Set<MessageToServerKind>([
+  MessageToServerKind.FixedPercentage,
+  MessageToServerKind.DoFixedSpeed,
+  MessageToServerKind.FanTable,
+]);
+
 function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
 
 function isBoolean(value: unknown): value is boolean {
   return typeof value === "boolean";
+}
+
+function waitForNativeCall<T>(promise: Promise<T>, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      console.warn(`[WebSocket] ${label} timed out.`);
+      reject(new Error(`${label} timed out`));
+    }, RAW_CALL_WAIT_MS);
+    promise.then(
+      (value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
 }
 
 function isIntegerInRange(
@@ -163,10 +214,6 @@ function isIntegerInRange(
     value >= minimum &&
     value <= maximum
   );
-}
-
-function isValidFanTable(value: unknown): value is FanTable {
-  return validateFanTable(value) === null;
 }
 
 function isArgsRecord(value: unknown): value is Args {
@@ -206,7 +253,7 @@ function validateNativeCall(
   }
   const orderedArgs: Args = {};
   for (const argument of method.inArgs) {
-    const maximum = argument.type === "uint16" ? 65535 : 255;
+    const maximum = argumentMaximum(argument.type);
     if (
       !Object.hasOwn(args, argument.name) ||
       !isIntegerInRange(args[argument.name], 0, maximum)
@@ -233,18 +280,11 @@ export function setServers(listeners: readonly Publisher[]) {
   servers = [...new Set(listeners)];
 }
 
-function buildStateSnapshot(): State {
-  return {
-    ...state,
-    protocolVersion: "1.1",
-  };
-}
-
 export function publishState() {
   if (servers.length === 0) return;
   const message = JSON.stringify({
     kind: MessageToClientKind.State,
-    data: buildStateSnapshot(),
+    data: state,
   });
   publish("state", message);
 }
@@ -263,7 +303,7 @@ function sendState(ws: ServerWebSocket<unknown>) {
     ws,
     JSON.stringify({
       kind: MessageToClientKind.State,
-      data: buildStateSnapshot(),
+      data: state,
     }),
   );
 }
@@ -416,40 +456,39 @@ async function handleMessage(
   }
 
   try {
+    if (
+      fanControlKinds.has(payload.kind) &&
+      state.isFanControlAvailable === false
+    ) {
+      return rejectUnsupportedFeature(
+        ws,
+        payload,
+        "Fan control is not available on this system",
+      );
+    }
+
     switch (payload.kind) {
       case MessageToServerKind.RegisterActivitySocket:
         ws.subscribe("activity");
         return;
       case MessageToServerKind.FixedPercentage: {
-        if (state.isFanControlAvailable === false) {
-          return rejectUnsupportedFeature(
-            ws,
-            payload,
-            "Fan control is not available on this system",
-          );
-        }
-        if (!isIntegerInRange(payload.data, 0, 100)) {
+        const fixedError = validateFixedPercentage(payload.data);
+        if (fixedError) {
           return rejectInvalidRange(
             ws,
             payload,
-            "fixedpercentage must be an integer from 0 to 100",
+            `fixedpercentage ${fixedError}`,
           );
         }
 
+        const fixedPercentage = payload.data as number;
         if (state.doFixedSpeed) {
-          await applyFixedFan(payload.data);
+          await applyFixedFan(fixedPercentage);
         }
-        state.fixedPercentage = payload.data;
+        state.fixedPercentage = fixedPercentage;
         return persistAndPublishState(ws, payload);
       }
       case MessageToServerKind.DoFixedSpeed: {
-        if (state.isFanControlAvailable === false) {
-          return rejectUnsupportedFeature(
-            ws,
-            payload,
-            "Fan control is not available on this system",
-          );
-        }
         if (!isBoolean(payload.data)) {
           return rejectInvalidPayload(
             ws,
@@ -467,31 +506,36 @@ async function handleMessage(
         return persistAndPublishState(ws, payload);
       }
       case MessageToServerKind.FanTable: {
-        if (state.isFanControlAvailable === false) {
-          return rejectUnsupportedFeature(
-            ws,
-            payload,
-            "Fan control is not available on this system",
-          );
-        }
         const fanTableData =
           payload.data && typeof payload.data === "object"
             ? (payload.data as { cpu?: unknown; gpu?: unknown })
             : null;
-        if (
-          !fanTableData ||
-          !isValidFanTable(fanTableData.cpu) ||
-          !isValidFanTable(fanTableData.gpu)
-        ) {
+        if (!fanTableData) {
           return rejectInvalidPayload(
             ws,
             payload,
-            "fantable requires ascending CPU and GPU tables with speeds from 0 to 100 that do not decrease and reach at least 85% by 90°C",
+            "fantable requires cpu and gpu fan tables",
+          );
+        }
+        const cpuError = validateFanTable(fanTableData.cpu);
+        if (cpuError) {
+          return rejectInvalidPayload(
+            ws,
+            payload,
+            `fantable CPU table: ${cpuError}`,
+          );
+        }
+        const gpuError = validateFanTable(fanTableData.gpu);
+        if (gpuError) {
+          return rejectInvalidPayload(
+            ws,
+            payload,
+            `fantable GPU table: ${gpuError}`,
           );
         }
 
-        state.cpuFanTable = fanTableData.cpu;
-        state.gpuFanTable = fanTableData.gpu;
+        state.cpuFanTable = fanTableData.cpu as typeof state.cpuFanTable;
+        state.gpuFanTable = fanTableData.gpu as typeof state.gpuFanTable;
         return persistAndPublishState(ws, payload);
       }
       case MessageToServerKind.Tune: {
@@ -513,35 +557,27 @@ async function handleMessage(
             "tune requires pl1/pl2 values",
           );
         }
-        const powerLimitsError = validatePowerLimits(
-          tuneData.pl1,
-          tuneData.pl2,
-        );
-        if (powerLimitsError !== null) {
-          return rejectInvalidRange(ws, payload, powerLimitsError);
-        }
-        // validatePowerLimits already proved both are numbers; this is
-        // only so TypeScript narrows them for the hardware call below.
-        const pl1 = tuneData.pl1;
-        const pl2 = tuneData.pl2;
-        if (typeof pl1 !== "number" || typeof pl2 !== "number") {
-          return rejectInvalidRange(
-            ws,
-            payload,
-            "tune requires integer pl1/pl2 values",
-          );
+        const powerLimits = parsePowerLimits(tuneData.pl1, tuneData.pl2);
+        if (typeof powerLimits === "string") {
+          return rejectInvalidRange(ws, payload, powerLimits);
         }
 
-        await tune(pl1, pl2);
-        state.pl1 = pl1;
-        state.pl2 = pl2;
+        await waitForNativeCall(
+          tune(powerLimits.pl1, powerLimits.pl2),
+          "Native tune call",
+        );
+        state.pl1 = powerLimits.pl1;
+        state.pl2 = powerLimits.pl2;
         return persistAndPublishState(ws, payload);
       }
       case MessageToServerKind.Get: {
         const call = validateNativeCall(payload);
         if (typeof call === "string")
           return rejectInvalidPayload(ws, payload, call);
-        const result = await getCall(call.methodId, call.methodName, call.args);
+        const result = await waitForNativeCall(
+          getCall(call.methodId, call.methodName, call.args),
+          "Native get call",
+        );
         if (typeof result === "number" && !Number.isFinite(result)) {
           return sendError(ws, payload, "ACPI_ERROR: Get call failed");
         }
@@ -575,16 +611,21 @@ async function handleMessage(
           }
         }
 
-        await setCall(call.methodId, call.methodName, call.args);
+        await waitForNativeCall(
+          setCall(call.methodId, call.methodName, call.args),
+          "Native set call",
+        );
         if (call.methodName === "SetAIBoostStatus") {
           state.gpuBoost = call.args.Data === 1;
           return persistAndPublishState(ws, payload);
         }
         return sendSuccess(ws, payload);
       }
+      default: {
+        const unhandled: never = payload.kind;
+        throw new Error(`Unhandled message kind: ${String(unhandled)}`);
+      }
     }
-
-    sendError(ws, payload, `MISSING_DATA: ${payload.kind}`);
   } catch (error) {
     const restartError = restartRequiredCause(error);
     if (restartError) {
@@ -595,6 +636,10 @@ async function handleMessage(
         "",
       );
       sendError(ws, payload, `RESTART_REQUIRED: ${detail}`);
+      return;
+    }
+    if (isFanWriteError(error)) {
+      sendError(ws, payload, `INTERNAL_ERROR: ${error.message}`);
       return;
     }
     sendError(ws, payload, "INTERNAL_ERROR: An unexpected error occurred");
@@ -611,20 +656,26 @@ export const websocketHandlers = {
 
   open(ws: ServerWebSocket<unknown>) {
     console.log("[WebSocket] Client connected");
-    if (isShuttingDown) {
+    try {
+      if (isShuttingDown) {
+        rejectedSockets.add(ws);
+        ws.terminate();
+        return;
+      }
+      if (openSockets.size >= MAX_CONNECTIONS) {
+        console.warn("[WebSocket] Connection rejected: too many clients");
+        rejectedSockets.add(ws);
+        ws.close(1013, "Too many connections");
+        return;
+      }
+      openSockets.add(ws);
+      ws.subscribe("state");
+      sendState(ws);
+    } catch (error) {
+      console.warn("[WebSocket] Failed to initialize client:", error);
       rejectedSockets.add(ws);
-      ws.terminate();
-      return;
+      retireSocket(ws);
     }
-    if (openSockets.size >= MAX_CONNECTIONS) {
-      console.warn("[WebSocket] Connection rejected: too many clients");
-      rejectedSockets.add(ws);
-      ws.close(1013, "Too many connections");
-      return;
-    }
-    openSockets.add(ws);
-    ws.subscribe("state");
-    sendState(ws);
   },
 
   message(ws: ServerWebSocket<unknown>, message: string | Buffer) {
@@ -664,7 +715,12 @@ export const websocketHandlers = {
       "kind" in payload &&
       payload.kind === MessageToServerKind.RegisterActivitySocket
     ) {
-      ws.subscribe("activity");
+      try {
+        ws.subscribe("activity");
+      } catch (error) {
+        console.warn("[WebSocket] Failed to subscribe client:", error);
+        retireSocket(ws);
+      }
       return Promise.resolve();
     }
     if (queuedMessages >= MAX_QUEUED_MESSAGES) {
@@ -707,8 +763,8 @@ export const websocketHandlers = {
   error(error: Error, ws: ServerWebSocket<unknown>) {
     console.error("[WebSocket] Socket error:", error);
     forgetSocket(ws);
-    if (ws.readyState === WebSocket.CLOSED) return;
     try {
+      if (ws.readyState === WebSocket.CLOSED) return;
       if (ws.readyState === WebSocket.OPEN) {
         ws.close(1011, "Internal server error");
       } else {

@@ -4,7 +4,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting. Fan-control bugs are almost always hardware- and OS-specific, so please fill in the device context below.
+        Thanks for reporting. Fan-control bugs are almost always hardware- and OS-specific, so please fill in the device context below. For model/firmware capability reports, use the Hardware report template.
   - type: input
     id: model
     attributes:

@@ -4,7 +4,7 @@ import {
   initNativeServices,
 } from "./native/index";
 import { state } from "./state/index";
-import { frontendDir, isDev } from "./utils/consts";
+import { BACKEND_PORT, frontendDir, isDev } from "./utils/consts";
 import {
   websocketHandlers,
   setServers,
@@ -16,14 +16,15 @@ import {
   restoreAutoFanControl,
   startFanControlShutdown,
 } from "./fan-control/index";
-import { createHttpHandler } from "./http";
+import { createHttpHandler, SECURITY_HEADERS } from "./http";
 import { isElevated } from "./permissions";
 import { listenOnLoopback } from "./listeners";
 
-const PORT = 5522;
 const DRAIN_TIMEOUT_MS = 5_000;
 const RESTORE_FAN_TIMEOUT_MS = 5_000;
 const CLEANUP_TIMEOUT_MS = 2_000;
+const SHUTDOWN_HARD_DEADLINE_MS =
+  DRAIN_TIMEOUT_MS + RESTORE_FAN_TIMEOUT_MS + CLEANUP_TIMEOUT_MS + 1_000;
 
 const exitWithError = () => {
   try {
@@ -86,15 +87,10 @@ function shutdown(code: number): Promise<void> {
   shutdownPromise = Promise.resolve().then(async () => {
     // Register a hard deadline before awaiting anything: hardware calls can
     // stall, and WinSW only grants 15 seconds for graceful service shutdown.
-    const deadline = setTimeout(
-      () => {
-        console.error(
-          "[Server] Shutdown timed out while restoring fan control.",
-        );
-        process.exit(1);
-      },
-      DRAIN_TIMEOUT_MS + RESTORE_FAN_TIMEOUT_MS + CLEANUP_TIMEOUT_MS,
-    );
+    const deadline = setTimeout(() => {
+      console.error("[Server] Shutdown exceeded its hard deadline.");
+      process.exit(1);
+    }, SHUTDOWN_HARD_DEADLINE_MS);
     // Each callback turns even a synchronous stop error into a rejection. One
     // failed listener must not prevent closing the others or restoring BIOS.
     const connectionsClosed = servers.map(
@@ -197,7 +193,7 @@ async function runServer() {
   console.log("[Server] Starting server...");
 
   const options = {
-    port: PORT,
+    port: BACKEND_PORT,
     development: isDev,
     maxRequestBodySize: 64 * 1024,
 
@@ -210,14 +206,16 @@ async function runServer() {
 
     error(error: Bun.ErrorLike) {
       console.error("[Server] HTTP error:", error);
-      return new Response("Internal Server Error", { status: 500 });
+      return new Response("Internal Server Error", {
+        status: 500,
+        headers: { ...SECURITY_HEADERS },
+      });
     },
 
     websocket: websocketHandlers,
   } satisfies Bun.Serve.Options<undefined>;
 
-  const listeners = await listenOnLoopback(options);
-  servers.push(...listeners);
+  const listeners = await listenOnLoopback(options, servers);
   if (isShuttingDown) {
     await Promise.allSettled(
       listeners.map(async (server) => await server.stop(true)),
@@ -237,7 +235,7 @@ async function runServer() {
   setServers(servers);
 
   console.log(
-    `[Server] Start finished - UI available @ http://localhost:${PORT}`,
+    `[Server] Start finished - UI available @ http://localhost:${BACKEND_PORT}`,
   );
 }
 

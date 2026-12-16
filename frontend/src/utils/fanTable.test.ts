@@ -38,8 +38,46 @@ describe("fan curve row insertion", () => {
     ).toBeNull();
   });
 
+  it("formats row-zero halved temperatures without floating-point noise", () => {
+    expect(
+      fanTableInsertionTemperature([["0.30000000000000004", "15"]], 0),
+    ).toBe(0.15);
+    expect(fanTableInsertionTemperature([["0.2", "15"]], 0)).toBe(0.1);
+  });
+
+  it("formats fractional temperature midpoints without floating-point noise", () => {
+    expect(
+      fanTableInsertionTemperature(
+        [
+          ["0.1", "15"],
+          ["0.2", "50"],
+        ],
+        1,
+      ),
+    ).toBe(0.15);
+    expect(
+      fanTableInsertionTemperature(
+        [
+          ["41.1", "15"],
+          ["41.3", "50"],
+        ],
+        1,
+      ),
+    ).toBe(41.2);
+  });
+
   it("disables insertion at zero and into invalid drafts", () => {
-    for (const value of ["0", "", " ", "NaN", "Infinity", "-1", "111"]) {
+    for (const value of [
+      "0",
+      "",
+      " ",
+      "NaN",
+      "Infinity",
+      "-1",
+      "90.5",
+      "91",
+      "111",
+    ]) {
       expect(fanTableInsertionTemperature([[value, "15"]], 0)).toBeNull();
     }
     expect(fanTableInsertionTemperature([], 0)).toBeNull();
@@ -82,6 +120,28 @@ describe("fan curve row insertion", () => {
         1,
       ),
     ).toBe(15.3);
+  });
+
+  it("keeps inserted fractional speeds between adjacent rows", () => {
+    const inserted = fanTableInsertionSpeed(
+      [
+        ["40", "50.001"],
+        ["41", "50.002"],
+      ],
+      1,
+    );
+    expect(inserted).toBeGreaterThanOrEqual(50.001);
+    expect(inserted).toBeLessThanOrEqual(50.002);
+  });
+
+  it("does not round a row-zero insertion above the current fractional speed", () => {
+    const table: [string, string][] = [
+      ["40", "15.5"],
+      ["83", "50"],
+    ];
+    const inserted = fanTableInsertionSpeed(table, 0);
+    expect(inserted).toBeGreaterThanOrEqual(0);
+    expect(inserted).toBeLessThanOrEqual(15.5);
   });
 
   it("generates unique row IDs even without crypto.randomUUID", () => {

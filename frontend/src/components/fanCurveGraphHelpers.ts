@@ -1,3 +1,5 @@
+import { MAX_EMERGENCY_FAN_TEMP } from "../../../common/validation";
+
 export const VIEW_WIDTH = 280;
 export const VIEW_HEIGHT = 128;
 export const PAD_LEFT = 32;
@@ -82,7 +84,7 @@ export function parseCurveDraft(
       !Number.isFinite(temp) ||
       !Number.isFinite(speed) ||
       temp < 0 ||
-      temp > MAX_TEMP ||
+      temp > MAX_EMERGENCY_FAN_TEMP ||
       speed < 0 ||
       speed > 100
     ) {

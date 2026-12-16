@@ -1,0 +1,86 @@
+name: Hardware report
+description: Report laptop model, firmware, and capability results
+title: "[Hardware report] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this template to report what works or fails on a specific laptop. Community reports are not certification, and historical reports from earlier ALFC versions do not establish current native-binding behavior. Remove personal paths, serial numbers, and other sensitive data from logs before posting.
+
+        Include the startup log from `[Server] Checking permissions...` through `[Server] Start finished` (or the first error). See HARDWARE.md and OPERATIONS.md for what to collect.
+  - type: input
+    id: model
+    attributes:
+      label: Exact laptop model
+      description: For example "Aorus 15G XC" or "Aero 15 SA"
+      placeholder: Aorus 15G
+    validations:
+      required: true
+  - type: input
+    id: firmware
+    attributes:
+      label: BIOS / firmware version
+      description: Exact firmware version and any EC/embedded-controller version you know
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: OS and kernel/build
+      description: e.g. Windows 11 24H2 build, or Arch Linux with kernel version
+    validations:
+      required: true
+  - type: input
+    id: drivers
+    attributes:
+      label: GPU and Intel driver versions
+      description: Relevant GPU, chipset, and power-management driver versions
+  - type: input
+    id: alfc_version
+    attributes:
+      label: ALFC version or commit
+      description: Release tag or git commit you ran
+      placeholder: v2.0.0-alpha.7 or commit hash
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: Install method
+      options:
+        - Manual install (install.sh / install.bat)
+        - AUR (alfc-bin template)
+        - Extracted release / run.sh / run.bat
+        - Built from source
+    validations:
+      required: true
+  - type: checkboxes
+    id: capabilities
+    attributes:
+      label: Capabilities that initialized or were tested
+      options:
+        - label: Fan control and temperature reads
+        - label: GPU boost
+        - label: CPU power limits (Linux RAPL)
+        - label: CPU power limits (experimental Windows CPUOC)
+        - label: Web UI
+        - label: KDE Plasma widget
+        - label: Omarchy bar module
+  - type: textarea
+    id: results
+    attributes:
+      label: What worked and what failed
+      description: Describe the controls you exercised, observed fan/temperature/power behavior, and any partial initialization or failed method calls.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Startup and error logs
+      description: Paste the startup sequence and relevant failures with personal data redacted.
+      render: shell
+  - type: textarea
+    id: notes
+    attributes:
+      label: Additional context
+      description: Desktop session details, modules/drivers loaded, or other observations.

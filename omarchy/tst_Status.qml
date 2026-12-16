@@ -150,6 +150,31 @@ Item {
             compare(backend.activity.avgCPUTemp, 51)
             compare(backend.state.fixedPercentage, 50)
         }
+        function test_protocolErrorAfterReadyStartsNewSnapshotGrace() {
+            const peer = fixture.lastPeer()
+            const subscriptions = fixture.subscriptions
+            backend.openedAt -= backend.snapshotTimeout * 2
+            fixture.push(peer, "state", { protocolVersion: "2.0" })
+            tryCompare(backend, "status", "protocol")
+            verify(!backend.ready)
+            const firstDeadline = backend.openedAt
+            verify(Math.abs(firstDeadline - Date.now()) < 1000)
+            backend.tick()
+            verify(!backend.reconnectPending)
+            wait(20)
+            fixture.push(peer, "state", { protocolVersion: "2.0" })
+            const previousPong = backend.pongAt
+            peer.sendTextMessage("pong")
+            tryVerify(function() { return backend.pongAt > previousPong })
+            compare(backend.openedAt, firstDeadline)
+            verify(!backend.reconnectPending)
+            fixture.push(peer, "state", fixture.snapshot())
+            tryCompare(backend, "ready", true)
+            compare(backend.status, "waiting")
+            fixture.push(peer, "fancontrolactivity", fixture.activity())
+            tryCompare(backend, "status", "online")
+            compare(fixture.subscriptions, subscriptions)
+        }
         function test_largeValidProductionSnapshot() {
             const state = fixture.snapshot()
             state.gpuFanTable = [[40,15],[83,100]]
@@ -238,9 +263,8 @@ Item {
         function test_backendAbsentThenLateStartup() {
             server.accept = false
             backend.reconnect()
-            wait(1200)
+            tryCompare(backend, "reconnectDelay", 2000)
             verify(!backend.ready)
-            verify(backend.reconnectDelay >= 2000)
             verify(backend.reconnectDelay <= 30000)
             server.accept = true
             tryCompare(backend, "ready", true, 4000)

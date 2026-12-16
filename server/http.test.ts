@@ -1,6 +1,7 @@
 import path from "node:path";
 import {
   createHttpHandler,
+  handleWebSocketRequest,
   isAllowedHost,
   isAllowedWebSocketOrigin,
   resolveFrontendPath,
@@ -115,6 +116,87 @@ describe("HTTP handler", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe("HTTP security headers", () => {
+  const expected: Record<string, string> = {
+    "x-frame-options": "DENY",
+    "content-security-policy": "frame-ancestors 'none'",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+  };
+
+  function expectSecured(response: Response | null | undefined) {
+    expect(response).toBeInstanceOf(Response);
+    const secured = response as Response;
+    for (const [name, value] of Object.entries(expected)) {
+      expect(secured.headers.get(name)).toBe(value);
+    }
+  }
+
+  it("applies security headers to availability, host, method, and dev responses", async () => {
+    const frontendDir = path.resolve("frontend", "dist");
+    const notReady = createHttpHandler({
+      frontendDir,
+      isDev: false,
+      isReady: () => false,
+      isShuttingDown: () => false,
+    });
+    const ready = createHttpHandler({
+      frontendDir,
+      isDev: false,
+      isShuttingDown: () => false,
+    });
+    const dev = createHttpHandler({
+      frontendDir,
+      isDev: true,
+      isShuttingDown: () => false,
+    });
+    const request = (url: string, init?: RequestInit) => new Request(url, init);
+    const server = undefined as unknown as Bun.Server<undefined>;
+
+    expectSecured(await notReady(request("http://localhost:5522/"), server));
+    expectSecured(
+      await ready(
+        request("http://localhost:5522/", { headers: { host: "evil.com" } }),
+        server,
+      ),
+    );
+    expectSecured(
+      await ready(
+        request("http://localhost:5522/", { method: "POST" }),
+        server,
+      ),
+    );
+    expectSecured(await dev(request("http://localhost:5522/"), server));
+    expectSecured(
+      await ready(request("http://localhost:5522/missing.txt"), server),
+    );
+  });
+
+  it("applies security headers to WebSocket error responses", () => {
+    const noUpgrade = { upgrade: () => false };
+    expectSecured(
+      handleWebSocketRequest(
+        new Request("http://localhost:5522/ws", { method: "POST" }),
+        noUpgrade,
+      ),
+    );
+    expectSecured(
+      handleWebSocketRequest(
+        new Request("http://localhost:5522/ws", {
+          headers: { origin: "https://evil.example" },
+        }),
+        noUpgrade,
+      ),
+    );
+    expectSecured(
+      handleWebSocketRequest(
+        new Request("http://localhost:5522/ws"),
+        noUpgrade,
+      ),
+    );
   });
 });
 

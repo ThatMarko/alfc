@@ -33,7 +33,7 @@ function isFanTable(table) {
     for (let index = 0; index < table.length; index += 1) {
         const row = table[index]
         if (!Array.isArray(row) || row.length !== 2
-                || !isNumber(row[0]) || row[0] < 0 || row[0] > 110
+                || !isNumber(row[0]) || row[0] < 0 || row[0] > 90
                 || row[0] <= previousTemp
                 || !isNumber(row[1]) || row[1] < 0 || row[1] > 100
                 || row[1] < previousSpeed) {

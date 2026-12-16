@@ -14,6 +14,7 @@ import { theme } from "./consts";
 import {
   errorToast,
   getFanTableRowError,
+  getFanTableValidation,
   nextRequestId,
   parseIntegerInRange,
   successToast,
@@ -105,6 +106,55 @@ describe("parseIntegerInRange", () => {
   });
 });
 
+describe("getFanTableValidation", () => {
+  it("stores field-specific row errors and the first error together", () => {
+    const { rowErrors, firstError } = getFanTableValidation([
+      ["40", "15"],
+      ["35", "50"],
+      ["95", "100"],
+    ]);
+    expect(firstError).toEqual({
+      row: 1,
+      field: "temperature",
+      reason: "temperature must be higher than the previous row",
+    });
+    expect(rowErrors.get(1)).toEqual(firstError);
+    expect(rowErrors.get(2)).toEqual({
+      row: 2,
+      field: "temperature",
+      reason: "temperature must be between 0 and 90",
+    });
+  });
+
+  it("stores speed errors and missing-row both-field errors", () => {
+    const speedResult = getFanTableValidation([
+      ["40", "15"],
+      ["50", "120"],
+      ["60", "100"],
+    ]);
+    expect(speedResult.firstError).toEqual({
+      row: 1,
+      field: "speed",
+      reason: "fan speed must be a finite number from 0 to 100",
+    });
+    expect(speedResult.rowErrors.get(1)).toEqual(speedResult.firstError);
+
+    const missing: [string, string][] = [
+      ["40", "15"],
+      ["50", "50"],
+      ["60", "100"],
+    ];
+    delete missing[1];
+    const missingResult = getFanTableValidation(missing);
+    expect(missingResult.firstError).toEqual({
+      row: 1,
+      field: "both",
+      reason: "row is missing",
+    });
+    expect(missingResult.rowErrors.get(1)).toEqual(missingResult.firstError);
+  });
+});
+
 describe("getFanTableRowError", () => {
   it("returns null for a valid table", () => {
     expect(
@@ -146,11 +196,31 @@ describe("getFanTableRowError", () => {
       ]),
     ).toEqual({
       row: 1,
-      reason: "temperature must be between 0 and 110",
+      reason: "temperature must be between 0 and 90",
+    });
+    expect(
+      getFanTableRowError([
+        ["40", "15"],
+        ["95", "100"],
+      ]),
+    ).toEqual({
+      row: 1,
+      reason: "temperature must be between 0 and 90",
     });
     expect(getFanTableRowError([["-5", "15"]])).toEqual({
       row: 0,
-      reason: "temperature must be between 0 and 110",
+      reason: "temperature must be between 0 and 90",
+    });
+  });
+
+  it("rejects non-decimal numeric spellings in fan-table cells", () => {
+    expect(getFanTableRowError([["0x10", "50"]])).toEqual({
+      row: 0,
+      reason: "temperature must be a finite number",
+    });
+    expect(getFanTableRowError([["40", "0x64"]])).toEqual({
+      row: 0,
+      reason: "fan speed must be a finite number from 0 to 100",
     });
   });
 
@@ -222,7 +292,7 @@ describe("getFanTableRowError", () => {
     expect(
       getFanTableRowError([
         ["40", "15"],
-        ["95", "100"],
+        ["89", "84.9"],
       ]),
     ).toEqual({
       row: 1,
