@@ -19,6 +19,18 @@ Configuration, dashboard states and cross-platform troubleshooting are in
 [OPERATIONS.md](OPERATIONS.md). [ARCHITECTURE.md](ARCHITECTURE.md) explains how
 the parts fit together.
 
+## Contents
+
+- [Requirements](#requirements)
+- [Install, upgrade, or run temporarily](#install-upgrade-or-run-temporarily)
+- [Check that it works](#check-that-it-works)
+- [Configuration](#configuration)
+- [systemd service hardening](#systemd-service-hardening)
+- [Stop and uninstall](#stop-and-uninstall)
+- [Troubleshooting](#troubleshooting)
+- [KDE Plasma 6 widget](#kde-plasma-6-widget)
+- [Omarchy desktop integration](#omarchy-desktop-integration)
+
 ## Requirements
 
 Published Linux archives target x86_64 with glibc. The archive includes a
@@ -78,7 +90,9 @@ features exist.
 ## Install, upgrade, or run temporarily
 
 Download a published Linux archive and `SHA256SUMS` from the same release. Verify
-the archive's SHA-256 entry before extracting it. Keep the extracted release
+the archive's SHA-256 entry before extracting it; see
+[VERIFYING_RELEASES.md](VERIFYING_RELEASES.md) for checksum, inspection, and
+rollback steps. Keep the extracted release
 outside `/opt/alfc`, then run its installer:
 
 ```sh
@@ -128,13 +142,23 @@ privileged backend deliberately listens only on loopback.
 
 The unpublished AUR package is documented in [aur/README.md](aur/README.md).
 Once published, use its package manager for installation and upgrades rather
-than mixing it with the manual `/opt/alfc` installation.
+than mixing it with the manual `/opt/alfc` installation. If you need to switch
+between manual and packaged installs, remove the old installation first and
+follow [Migrating between manual and package installs](aur/README.md#migrating-between-manual-and-package-installs).
 
 ## Check that it works
 
+With systemd:
+
 ```sh
-systemctl status alfc          # OpenRC: rc-service alfc status
-journalctl -u alfc -b          # systemd only; look for "Start finished"
+systemctl status alfc
+journalctl -u alfc -b
+```
+
+Look for `Start finished` in the boot log. With OpenRC:
+
+```sh
+rc-service alfc status
 ```
 
 A healthy start ends with
@@ -160,19 +184,33 @@ Any deployment can override the configuration file path with the
 widget. To edit the file by hand, stop the service first, because the running
 service does not reread the file and its next save would replace your edit:
 
+With systemd, stop ALFC, back up the active file, edit it, and start ALFC again:
+
 ```sh
-sudo systemctl stop alfc       # OpenRC: sudo rc-service alfc stop
+sudo systemctl stop alfc
 sudo cp /opt/alfc/alfc.config.json /root/alfc.config.json.bak
 sudoedit /opt/alfc/alfc.config.json
-sudo systemctl start alfc      # OpenRC: sudo rc-service alfc start
+sudo systemctl start alfc
 ```
 
-The fields and their limits are listed in
-[OPERATIONS.md](OPERATIONS.md#configuration). A file that cannot be parsed or
-is not an object uses all built-in defaults; for a parseable object, invalid
-fields reset individually and valid settings are preserved.
+With OpenRC:
 
-### systemd service hardening
+```sh
+sudo rc-service alfc stop
+sudo cp /opt/alfc/alfc.config.json /root/alfc.config.json.bak
+sudoedit /opt/alfc/alfc.config.json
+sudo rc-service alfc start
+```
+
+For the Arch package (`alfc-bin`), replace `/opt/alfc/alfc.config.json` with
+`/etc/alfc/alfc.config.json` in these commands. The fields and their limits are
+listed in [OPERATIONS.md](OPERATIONS.md#configuration) and
+[CONFIGURATION.md](CONFIGURATION.md). A file that cannot be parsed or is not an
+object uses all built-in defaults; for a parseable object, invalid field groups
+reset to safe defaults and valid groups are preserved (`pl1` and `pl2` reset
+together when either is invalid).
+
+## systemd service hardening
 
 The shipped systemd unit uses `Type=exec`, `Restart=on-failure`,
 `StartLimitIntervalSec=60s`, `StartLimitBurst=5`, and `TimeoutStopSec=15s`, and
@@ -218,14 +256,31 @@ removal returns an error and keeps the installation files and configuration for
 retry. The service has been stopped;
 it has not been fully uninstalled. Inspect the reported registration failure
 and rerun the uninstaller after correcting it.
-Uninstall the per-user widget separately.
+Remove optional per-user desktop integrations before deleting the backend
+release tree; the backend uninstaller only prints these instructions and leaves
+user-owned files untouched. Each helper checks its installed metadata/ownership
+and requires Python 3:
+
+| Integration    | Manual install                    | Arch package                          | Extracted release         |
+| -------------- | --------------------------------- | ------------------------------------- | ------------------------- |
+| Plasma widget  | `/opt/alfc/plasmoid/uninstall.sh` | `/usr/lib/alfc/plasmoid/uninstall.sh` | `./plasmoid/uninstall.sh` |
+| Omarchy module | `/opt/alfc/omarchy/uninstall.sh`  | `/usr/lib/alfc/omarchy/uninstall.sh`  | `./omarchy/uninstall.sh`  |
+
+See [plasmoid/README.md](plasmoid/README.md) and [OMARCHY.md](OMARCHY.md) for
+installation ownership and removal details.
 
 ## Troubleshooting
 
-For systemd, inspect `systemctl status alfc` and `journalctl -u alfc -f`. For
-OpenRC, use `rc-service alfc status`; the generated background service does not
-capture stdout/stderr into a dedicated file. Stop it and use `run.sh` for foreground
-logs when needed.
+With systemd:
+
+```sh
+systemctl status alfc
+journalctl -u alfc -f
+```
+
+With OpenRC, use `rc-service alfc status`. The generated background service does
+not capture stdout/stderr into a dedicated file; stop it and use `run.sh` for
+foreground logs when needed.
 
 An execution failure such as systemd `203/EXEC` can indicate an absent executable,
 missing execute permission, wrong architecture, or a missing glibc loader. Check
@@ -234,9 +289,17 @@ backend requires checking module loading, `/proc/acpi/call`, and firmware suppor
 An unavailable CPU tuner requires checking Intel RAPL sysfs support; it does not
 justify treating fan commands as failed. A port conflict must be resolved by
 stopping the other instance, not by opening the service on all network interfaces.
-If ALFC started before `acpi_call` was loaded, load the module and restart ALFC
-(`sudo systemctl restart alfc` or `sudo rc-service alfc restart`). Availability is
-cached for the process; loading the module alone does not refresh the capability.
+If ALFC started before `acpi_call` was loaded, load the module and restart ALFC:
+
+```sh
+# systemd
+sudo systemctl restart alfc
+# OpenRC
+sudo rc-service alfc restart
+```
+
+Availability is cached for the process; loading the module alone does not
+refresh the capability.
 
 ALFC owns its paired ACPI fan writes and Intel RAPL package limits while running.
 Review other configured controllers before enabling it: for example,
@@ -253,19 +316,27 @@ including suspend/resume and service restart.
 ## KDE Plasma 6 widget
 
 Install QtWebSockets QML support using the package names in
-[plasmoid/DEPENDENCIES.md](plasmoid/DEPENDENCIES.md). Then, as the desktop user:
+[plasmoid/DEPENDENCIES.md](plasmoid/DEPENDENCIES.md). Then, as the desktop user,
+run the helper for your installation layout:
 
 ```sh
+# Manual install
 /opt/alfc/plasmoid/install.sh
+# Arch package (alfc-bin)
+/usr/lib/alfc/plasmoid/install.sh
+# Extracted release
+/path/to/alfc/plasmoid/install.sh
 ```
 
 The helper requires Python 3 to validate package metadata and upgrades an
 existing user installation. It explicitly targets the desktop user's data
 directory, leaving system-installed copies to their package manager. Add the
-widget through Plasma's Add Widgets interface. Remove it with
-`/opt/alfc/plasmoid/uninstall.sh` before removing the backend installation, or
-run `plasmoid/uninstall.sh` from an extracted release afterward. The helper
-refuses mismatched metadata that could make KPackage remove another widget.
+widget through Plasma's Add Widgets interface. Remove it with the matching
+`uninstall.sh` path (`/opt/alfc/plasmoid/uninstall.sh` for a manual install,
+`/usr/lib/alfc/plasmoid/uninstall.sh` for the Arch package, or
+`plasmoid/uninstall.sh` from an extracted release) before removing the backend
+installation. The helper refuses mismatched metadata that could make KPackage
+remove another widget.
 
 The widget depends on the running backend and mirrors its capabilities and
 confirmed state. See [plasmoid/README.md](plasmoid/README.md) for supported controls,
@@ -277,7 +348,8 @@ connection settings, and runtime test instructions. For development,
 
 Omarchy uses Hyprland and Quickshell rather than Plasma. The optional
 status/launcher module is staged under `/opt/alfc/omarchy` by the manual installer
-and `/usr/lib/alfc/omarchy` by the AUR template. Run its `install.sh` as the desktop
-user and follow [OMARCHY.md](OMARCHY.md) for supported versions, runtime packages,
-configuration, upgrade, removal, and the separate physical-device validation
-requirements. The backend and local web UI operate independently of this module.
+and `/usr/lib/alfc/omarchy` by the AUR `PKGBUILD` `package()` step. Run its
+`install.sh` as the desktop user and follow [OMARCHY.md](OMARCHY.md) for supported
+versions, runtime packages, configuration, upgrade, removal, and the separate
+physical-device validation requirements. The backend and local web UI operate
+independently of this module.

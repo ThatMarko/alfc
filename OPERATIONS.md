@@ -6,11 +6,24 @@ problems. Install, upgrade and removal steps are platform-specific: see
 [LINUX.md](LINUX.md) or [WINDOWS.md](WINDOWS.md). For how the pieces fit
 together, see [ARCHITECTURE.md](ARCHITECTURE.md).
 
+## Contents
+
+- [Before the first start](#before-the-first-start)
+- [Configuration](#configuration)
+- [What a healthy start looks like](#what-a-healthy-start-looks-like)
+- [Reading the dashboard](#reading-the-dashboard)
+- [Diagnosing an unavailable feature](#diagnosing-an-unavailable-feature)
+- [Logs](#logs)
+- [Troubleshooting](#troubleshooting)
+- [Upgrades and configuration migration](#upgrades-and-configuration-migration)
+- [Desktop integrations](#desktop-integrations)
+- [What has and has not been verified](#what-has-and-has-not-been-verified)
+
 ## Before the first start
 
 1. **Confirm your laptop is a candidate.** ALFC is for compatible Gigabyte
-   Aorus/Aero laptops. Read the [hardware notes](README.md#hardware-and-platform-support).
-   No model is certified.
+   Aorus/Aero laptops. Read [HARDWARE.md](HARDWARE.md) and the
+   [hardware notes](README.md#hardware-and-platform-support). No model is certified.
 2. **Choose one fan controller.** Stop other fan-control tools (vendor control
    centers, `fancontrol`, NBFC and similar) that write the same firmware
    controls. ALFC does not disable them for you.
@@ -19,6 +32,8 @@ together, see [ARCHITECTURE.md](ARCHITECTURE.md).
    are historical defaults from the original project, not recommendations for
    your CPU. See [Configuration](#configuration).
 
+[Back to top](#contents)
+
 ## Configuration
 
 Settings live in one JSON file, `alfc.config.json`. By default, compiled builds
@@ -26,16 +41,17 @@ load and save it beside the executable; setting `ALFC_CONFIG_PATH` overrides
 that location (used by the Arch package to keep `/usr/lib/alfc` strictly
 read-only while storing settings under `/etc/alfc`):
 
-| Installation                         | File                                                                                  |
-| ------------------------------------ | ------------------------------------------------------------------------------------- |
-| Manual Linux install                 | `/opt/alfc/alfc.config.json`                                                          |
-| Arch package (template)              | `/etc/alfc/alfc.config.json` (via `ALFC_CONFIG_PATH` + `ConfigurationDirectory=alfc`) |
-| Windows                              | `alfc.config.json` in the release folder where you ran `install.bat`                  |
-| Temporary run (`run.sh` / `run.bat`) | `alfc.config.json` in the extracted release folder                                    |
-| Source checkout                      | `alfc.config.json` at the repository root (development runs never save to it)         |
+| Installation                                                                        | File                                                                                                   |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| Manual Linux install                                                                | `/opt/alfc/alfc.config.json`                                                                           |
+| Arch package template (`alfc-bin`, unpublished; see [aur/README.md](aur/README.md)) | `/etc/alfc/alfc.config.json` (via `ALFC_CONFIG_PATH` + `ConfigurationDirectory=alfc`)                  |
+| Windows                                                                             | `alfc.config.json` in the release folder where you ran `install.bat`                                   |
+| Temporary run (`run.sh` / `run.bat`)                                                | `alfc.config.json` in the extracted release folder                                                     |
+| Source with `NODE_ENV=production`                                                   | `alfc.config.json` at the repository root; development runs (`bun run --cwd server start`) skip saving |
 
-You normally change settings from the web UI or the Plasma widget; changes are
-validated, applied and saved immediately. To edit the file by hand, stop the
+The full field, save, and recovery reference is
+[CONFIGURATION.md](CONFIGURATION.md). You normally change settings from the web
+UI or the Plasma widget; changes are validated, applied and saved immediately. To edit the file by hand, stop the
 service first, make a backup, edit, then start the service again. The running
 service does not reread the file, and its next save would overwrite your edit.
 
@@ -53,7 +69,8 @@ How curves work: both fans follow whichever curve asks for more. Each point's
 speed applies from its temperature up to the next point (and below the first
 point, the first point's speed applies); there is no blending between points.
 In automatic mode, increases step up immediately and decreases wait roughly a
-minute per step, moving halfway toward the target each time. The accepted ranges are input checks, not safety ratings for
+minute per step, moving halfway toward the target each time and jumping straight
+to the target when the remaining gap is nine percentage points or less. The accepted ranges are input checks, not safety ratings for
 your hardware. Excessive power limits increase heat and power draw; low limits
 reduce performance.
 
@@ -84,6 +101,8 @@ Other fields in the file are ignored. Capability fields such as
 `isFanControlAvailable` are never read from the file; they are detected at
 every start.
 
+[Back to top](#contents)
+
 ## What a healthy start looks like
 
 The backend prints progress to its console, which ends up in the platform's
@@ -105,13 +124,16 @@ log (see [Logs](#logs)). A successful start looks similar to this:
 On Windows, `[Native] Initializing WMI...` appears before fan monitoring
 starts. Warnings such as `[Native] CPU tuning is not available.` mean that
 one feature is missing; the others still work. Only the final
-`Start finished` line means the UI is ready. Before it, the browser sees
-`503 Service Unavailable` and the clients keep retrying.
+`Start finished` line means the UI is ready. Before it, a fresh browser page
+load receives a plain `503 Service Unavailable` and must be reloaded after
+readiness; already-loaded WebSocket clients keep retrying their connections.
 
 Then open `http://localhost:5522` (or `http://127.0.0.1:5522`;
 `http://[::1]:5522` works when IPv6 is available). The header badge should read
 **Connected**, and within a few seconds the **Live telemetry** panel should
 show **Live** with current temperatures.
+
+[Back to top](#contents)
 
 ## Reading the dashboard
 
@@ -151,10 +173,13 @@ methods directly with root/Administrator rights. Use them only if you know
 what a method does. Fan setters are blocked there so they cannot fight the fan
 controller.
 
-The web UI checks GitHub for a newer ALFC release when the page loads and
-every 12 hours, with a ten-second deadline. Failures only affect the update notice.
-There is no setting to turn the check off. Hardware control never needs
-Internet access.
+The web UI checks GitHub for a newer ALFC release once a validated backend
+snapshot is received (the update notice lives in the dashboard), with a
+ten-second deadline, then repeats 12 hours after each check settles. Failures
+only affect the update notice. There is no setting to turn the check off.
+Hardware control never needs Internet access.
+
+[Back to top](#contents)
 
 ## Diagnosing an unavailable feature
 
@@ -162,18 +187,20 @@ ALFC detects fan control, CPU tuning and GPU boost separately at startup. A
 missing feature does not mean the others failed. Detection happens once per
 start: after fixing a cause, **restart the ALFC service**.
 
-| Feature missing  | Linux checks                                                                                                                                                                                                  | Windows checks                                                                                                                                                      |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Fan control      | Does `/proc/acpi/call` exist? Is the `acpi_call` module built for the running kernel and loaded? Was it loaded before ALFC started? Does the firmware expose the expected methods?                            | Is the vendor WMI provider present (see [WINDOWS.md](WINDOWS.md#troubleshooting))? Is `WmiDll.dll` beside `alfc.exe`? Look for `WMI init attempt` lines in the log. |
-| GPU boost        | Requires an available ACPI/WMI backend (`acpi_call` on Linux, `WmiDll.dll` on Windows) and a firmware method that accepts the saved setting; managed fan control can fail independently. Many models lack it. | Same as Linux.                                                                                                                                                      |
-| CPU power limits | Is there an Intel RAPL package zone under `/sys/class/powercap/` with `enabled` equal to `1`? ALFC never enables a disabled zone, and it manages only the first Intel package zone.                           | Expected: standard Windows archives do not include the experimental CPU-tuning component.                                                                           |
+| Feature missing  | Linux checks                                                                                                                                                                                                                                                                                                       | Windows checks                                                                                                                                                      |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Fan control      | Does `/proc/acpi/call` exist? Is the `acpi_call` module built for the running kernel and loaded? Was it loaded before ALFC started? Does the firmware expose the expected methods?                                                                                                                                 | Is the vendor WMI provider present (see [WINDOWS.md](WINDOWS.md#troubleshooting))? Is `WmiDll.dll` beside `alfc.exe`? Look for `WMI init attempt` lines in the log. |
+| GPU boost        | Requires an available ACPI/WMI backend (`acpi_call` on Linux, `WmiDll.dll` on Windows) and a firmware method that accepts the saved setting; managed fan control can fail independently. Many models lack it.                                                                                                      | Same as Linux.                                                                                                                                                      |
+| CPU power limits | Is an Intel RAPL package-zero zone with `enabled` equal to `1` present at `/sys/devices/virtual/powercap/intel-rapl/intel-rapl:0`, `/sys/class/powercap/intel-rapl:0`, or `/sys/class/powercap/intel-rapl-mmio:0`? ALFC checks those paths in order, never enables a disabled zone, and manages only package zero. | Expected: standard Windows archives do not include the experimental CPU-tuning component.                                                                           |
+
+[Back to top](#contents)
 
 ## Logs
 
 | How ALFC runs                 | Where output goes                                                                                                                                 |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Linux systemd service         | `journalctl -u alfc -f` (status: `systemctl status alfc`)                                                                                         |
-| Linux OpenRC service          | Not captured to a file. Stop the service and use `sudo ./run.sh` to see output                                                                    |
+| Linux OpenRC service          | Not captured to a file. Stop the service and run `sudo /opt/alfc/run.sh` (manual install) or the release directory's `run.sh` to see output       |
 | Windows service               | `alfc-service.out.log`, `alfc-service.err.log` (each rotated at 10 MiB, eight rolled files kept) and `alfc-service.wrapper.log` beside `alfc.exe` |
 | `run.sh`, `run.bat` or source | The terminal                                                                                                                                      |
 
@@ -181,11 +208,13 @@ When asking for help, include the log from start to `Start finished` (or to
 the first error), the ALFC version or commit, your laptop model, OS and
 firmware version. Remove anything personal first.
 
+[Back to top](#contents)
+
 ## Troubleshooting
 
 | Symptom                                                   | Likely cause and fix                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| "This needs to be run with elevated privileges." and exit | The backend was started without root/Administrator. Use the service, `sudo ./run.sh`, or `run.bat` (which asks for elevation).                                                                                                                                                                                                                                                                                                                       |
+| "This needs to be run with elevated privileges." and exit | The backend was started without root/Administrator. Use the installed service, `sudo /opt/alfc/run.sh` (manual install), or `run.bat` (which asks for elevation).                                                                                                                                                                                                                                                                                    |
 | Startup fails with an address-in-use error                | Another ALFC (often the installed service) already owns port 5522. Stop one of them. Never work around it by exposing ALFC on another interface.                                                                                                                                                                                                                                                                                                     |
 | `http://localhost:5522` answers `Service Unavailable`     | Initialization is still running, or a hardware call is stuck. Wait for `Start finished` (on Windows, WMI initialization can take up to 20 seconds before timing out).                                                                                                                                                                                                                                                                                |
 | Page shows "Nothing to see here."                         | You are running the backend from source in development mode. Use the Vite UI on port 3000, or run a packaged build.                                                                                                                                                                                                                                                                                                                                  |
@@ -196,11 +225,18 @@ firmware version. Remove anything personal first.
 
 Platform-specific problems (kernel modules, service managers, Windows
 services) are covered in [LINUX.md](LINUX.md#troubleshooting) and
-[WINDOWS.md](WINDOWS.md#troubleshooting).
+[WINDOWS.md](WINDOWS.md#troubleshooting). Wire error codes and validation
+error prefixes are defined in [common/PROTOCOL.md](common/PROTOCOL.md); the
+searchable code/log-prefix index and recovery steps are in
+[ERRORS_AND_LOGS.md](ERRORS_AND_LOGS.md).
+
+[Back to top](#contents)
 
 ## Upgrades and configuration migration
 
-Upgrades keep your configuration as long as you upgrade in the same place:
+Before replacing files, verify the download and back up settings using
+[VERIFYING_RELEASES.md](VERIFYING_RELEASES.md). Upgrades keep your
+configuration as long as you upgrade in the same place:
 
 - **Manual Linux install:** run the new release's `install.sh`. It stops the
   service, replaces files in `/opt/alfc` and keeps `alfc.config.json`.
@@ -211,10 +247,14 @@ Upgrades keep your configuration as long as you upgrade in the same place:
   into the new folder, then install from the new one. See
   [WINDOWS.md](WINDOWS.md#upgrade-or-move-to-a-new-release).
 
-An older file loads each valid setting independently; missing or invalid fields
-reset to their defaults while remaining valid settings are preserved (see
-[Configuration](#configuration)). An unparseable or non-object file uses all
-defaults. Capability and restart fields from older files are ignored.
+An older file loads valid field groups independently; missing or invalid groups
+reset to defaults while remaining valid groups are preserved (`pl1` and `pl2`
+reset together when either is invalid; see [Configuration](#configuration) and
+[CONFIGURATION.md](CONFIGURATION.md#loading-and-validation-rules)). An
+unparseable or non-object file uses all defaults. Capability and restart fields
+from older files are ignored.
+
+[Back to top](#contents)
 
 ## Desktop integrations
 
@@ -231,11 +271,18 @@ them does not affect fan control.
 Both installers use Python 3 for ownership checks so they never overwrite or
 remove another package's files.
 
+[Back to top](#contents)
+
 ## What has and has not been verified
 
 Automated tests cover the protocol, clients, service scripts and native
 packing with simulated hardware. They do not prove that a particular laptop's
 firmware responds correctly, that fans physically change speed, or that the
 BIOS handoff works on your machine. Real Windows service-manager behavior and
-full Plasma and Omarchy desktop sessions are also checked manually. See
-[MAINTENANCE_REVIEW.md](MAINTENANCE_REVIEW.md) for the historical record.
+full Plasma and Omarchy desktop sessions remain manual release gates to run and
+record on target systems; fixture results never substitute for them. See
+[MAINTENANCE_REVIEW.md](MAINTENANCE_REVIEW.md) and
+[PORTING_REVIEW.md](PORTING_REVIEW.md) for the historical record and current
+gates.
+
+[Back to top](#contents)

@@ -1,5 +1,20 @@
 # Merged-mainline maintenance evidence
 
+## Contents
+
+- [Revision and publication state](#revision-and-publication-state)
+- [Pass summary and scope](#pass-summary-and-scope)
+- [Toolchain decision](#toolchain-decision)
+- [Findings ledger](#findings-ledger)
+- [Reproducible validation boundaries](#reproducible-validation-boundaries)
+- [Manual release gates](#manual-release-gates)
+- [First maintenance pass automated execution](#first-maintenance-pass-automated-execution)
+- [Second deep pass](#second-deep-pass)
+- [Third peer review](#third-peer-review)
+- [Fourth bug-hunting pass](#fourth-bug-hunting-pass)
+- [Installation, removal, services and persistence review](#installation-removal-services-and-persistence-review)
+- [Complete tracked-file reading](#complete-tracked-file-reading)
+
 ## Revision and publication state
 
 The 2026-10-15 review started from a clean checkout of remote default branch
@@ -10,10 +25,34 @@ queried and fetched before implementation. PR #1 is merged. The pre-merge
 GitHub release metadata and remote tags were checked separately. The latest
 published release was `v2.0.0-alpha.7`, explicitly a prerelease from before the
 merge; alpha.5 and alpha.6 draft records also exist. There is no published stable
-2.0.0 release. The official AUR RPC query for `alfc-bin` returned zero results on
-2026-10-15 (see [the recorded source](aur/README.md)); the checked-in recipe
-remains a development template. This review does not publish it. No release tags, drafts, or public assets are changed
+2.0.0 release. The official AUR RPC query for `alfc-bin` returned zero results in the
+2026-11-06 lookup recorded in [the AUR publication check](aur/README.md); the
+checked-in recipe remains a development template. This review does not publish it. No release tags, drafts, or public assets are changed
 by this maintenance work.
+
+[Back to top](#contents)
+
+## Pass summary and scope
+
+This document is a historical evidence ledger for review passes recorded
+between 2026-10-15 and 2026-10-18. Commit IDs, file counts, line counts, and
+test counts in each section are snapshots at those starting revisions, not
+current-HEAD measurements. Current behavior is specified by
+[ARCHITECTURE.md](ARCHITECTURE.md), [OPERATIONS.md](OPERATIONS.md),
+[common/PROTOCOL.md](common/PROTOCOL.md), and
+[common/COMPATIBILITY.md](common/COMPATIBILITY.md); current release state is in
+[ROADMAP.md](ROADMAP.md) and [RELEASING.md](RELEASING.md).
+
+| Pass                                                         | Starting revision | Recorded automated snapshot                                 | Details                                                                      |
+| ------------------------------------------------------------ | ----------------- | ----------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| First maintenance pass                                       | `79791f67`        | 343 tests / 25 Vitest files; 18 Chromium scenarios          | [First maintenance pass](#first-maintenance-pass-automated-execution)        |
+| Second deep pass                                             | `81172b8f`        | 359 tests / 26 files; 19 Chromium scenarios                 | [Second deep pass](#second-deep-pass)                                        |
+| Third peer review (2026-10-16)                               | `432cba5e`        | 366 tests / 27 files; 22 Chromium scenarios                 | [Third peer review](#third-peer-review)                                      |
+| Fourth bug-hunting pass (2026-10-17)                         | `3b3123c9`        | 387 tests / 27 files; 22 Chromium scenarios                 | [Fourth bug-hunting pass](#fourth-bug-hunting-pass)                          |
+| Installation, removal, services and persistence (2026-10-18) | `a45a875f`        | 428 tests / 30 files; 22 Chromium scenarios                 | [Installation review](#installation-removal-services-and-persistence-review) |
+| Complete tracked-file reading (2026-10-18)                   | `4a68de5d`        | 432 tests / 30 files; 224 tracked files / 31,285 text lines | [Complete tracked-file reading](#complete-tracked-file-reading)              |
+
+[Back to top](#contents)
 
 ## Toolchain decision
 
@@ -34,6 +73,8 @@ fixtures; [its release notes](https://github.com/vitest-dev/vitest/releases/tag/
 explain the patch. React ESLint 5.27.2 includes cleanup detection corrections;
 see the [upstream changelog](https://github.com/Rel1cx/eslint-react/blob/main/CHANGELOG.md).
 No engine/peer checks or advisories are suppressed.
+
+[Back to top](#contents)
 
 ## Findings ledger
 
@@ -65,6 +106,8 @@ with a granted-token negative control proving the fixture reaches initialization
 Existing correct behavior is retained. No physical fan,
 thermal, battery, power, or latency claim follows from fixture execution.
 
+[Back to top](#contents)
+
 ## Reproducible validation boundaries
 
 - JavaScript unit and native-adapter fixtures test validation, queueing, failure
@@ -83,6 +126,8 @@ Run `python3 tools/check_docs.py` for source local links/heading anchors, or pas
 an extracted release directory to validate packaged Markdown paths. The checker
 ignores remote URL availability and fenced placeholder examples. Source links in
 the protocol point to the merged default branch.
+
+[Back to top](#contents)
 
 ## Manual release gates
 
@@ -103,6 +148,8 @@ versions with each result:
    uninstall with unrelated user files, multiple clients and local UI launch.
 5. Inspect the exact final archives and digests before any separately authorized
    release or AUR submission. Standard Windows archives must exclude CPUOC/SDK.
+
+[Back to top](#contents)
 
 ## First maintenance pass automated execution
 
@@ -131,11 +178,13 @@ pre-merge baseline:
   documentation root. The staged archive includes the optional Omarchy module,
   helpers and canonical protocol guard, outside its own archive input tree.
 
-Remote validation is visible in [PR #15’s checks](https://github.com/ThatMarko/alfc/pull/15/checks) and the
+Remote validation is visible in [PR #15's checks](https://github.com/ThatMarko/alfc/pull/15/checks) and the
 [CI workflow](https://github.com/ThatMarko/alfc/actions/workflows/ci.yml). The
 Windows job compiles WmiDll with MSVC and executes the real COM/integer-decoder
 harness plus Windows-only batch cases. Treat that job’s actual conclusion as
 Windows evidence; the local Linux results above never establish it.
+
+[Back to top](#contents)
 
 ## Second deep pass
 
@@ -187,6 +236,8 @@ Final-commit CI is linked from [PR #15](https://github.com/ThatMarko/alfc/pull/1
 Local fixture results do not substitute for Windows MSVC/COM execution or the
 separate full desktop and physical release gates.
 
+[Back to top](#contents)
+
 ## Third peer review
 
 The 2026-10-16 peer review started at PR #15 head
@@ -235,20 +286,22 @@ package and verifies that the child resolves its copied entry inside the
 disposable layout. Production code and filesystem assertions are unchanged;
 Windows content/recovery coverage is retained rather than skipped.
 
+[Back to top](#contents)
+
 ## Fourth bug-hunting pass
 
 The 2026-10-17 pass started from clean PR #15 head
 `3b3123c94c279729a39e13b675eb22a78258aaa2`; remote `master` remained at the
 recorded merge. Reviewers again rotated areas. Confirmed findings:
 
-| Finding                        | Reproduction and corrected behavior                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Repeated Omarchy handshakes    | Qt 6.12 retained Connecting across a retry, so the second real TCP attempt kept `connectingAt = 0` and never expired. Retry activation now initializes its own handshake and clock timestamps. The real TCP regressions exercise repeated deadlines and recovery on both Qt versions.                                                                                                                                                                                         |
-| Read-only settings staging     | A read-only stale `.tmp` failed at open before descriptor-based permission repair could run, blocking repeated saves. Staging now repairs a regular file's writable/private mode before opening it. A review regression also proved that blindly chmodding a directory changed its permissions before failure; non-regular staging paths now fail without touching their contents, permissions or symlink targets. Existing config mode and atomic replacement remain intact. |
-| Foreign Linux service identity | With the launcher missing, regular foreign systemd/OpenRC service definitions were stopped and overwritten/deleted. Preflight now checks the declared executable and systemd's resolved unit identity before mutations, including inactive vendor/runtime units.                                                                                                                                                                                                              |
-| Failed service deregistration  | A failed systemd disable/OpenRC deregistration was ignored and removal reported success after deleting files. Removal now reports the failure and retains the stopped installation for retry; this does not imply that a successfully stopped service is still controlling hardware.                                                                                                                                                                                          |
-| Tooltip output claims          | A retained sensor-failure packet followed by a newer mode snapshot made Plasma claim a fail-safe maximum or active fixed output without new command telemetry. The shared production tooltip now describes the last acknowledged paired percentage or unconfirmed output, independently of mode configuration. Real Qt transport cases cover both directions, null output and stale readings.                                                                                 |
-| Linux ACPI input width         | A canonical ten-byte `SetDeepFan` input was encoded as an 80-bit integer although the pinned upstream parser uses a 64-bit machine integer on supported targets. Wider signatures now fail before dispatch. Four eight-byte high-bit cases and ten-byte output coverage remain valid. The managed WebSocket guard already blocks that raw setter; this is a direct native API limit, not a new restriction on managed curves or Windows WMI.                                  |
+| Finding                                 | Reproduction and corrected behavior                                                                                                                                                                                                                                                                                                                                                                                                          |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Repeated Omarchy handshakes             | Qt 6.12 retained Connecting across a retry, so the second real TCP attempt kept `connectingAt = 0` and never expired. Retry activation now initializes its own handshake and clock timestamps. The real TCP regressions exercise repeated deadlines and recovery on both Qt versions.                                                                                                                                                        |
+| Read-only settings staging (historical) | Superseded: a read-only stale `.tmp` failed at open before descriptor-based staging repair could run. That descriptor-based repair was later replaced by the unlink-by-name + exclusive-create staging described under [Installation, removal, services and persistence review](#installation-removal-services-and-persistence-review); directories still fail without touching contents, permissions, or targets.                           |
+| Foreign Linux service identity          | With the launcher missing, regular foreign systemd/OpenRC service definitions were stopped and overwritten/deleted. Preflight now checks the declared executable and systemd's resolved unit identity before mutations, including inactive vendor/runtime units.                                                                                                                                                                             |
+| Failed service deregistration           | A failed systemd disable/OpenRC deregistration was ignored and removal reported success after deleting files. Removal now reports the failure and retains the stopped installation for retry; this does not imply that a successfully stopped service is still controlling hardware.                                                                                                                                                         |
+| Tooltip output claims                   | A retained sensor-failure packet followed by a newer mode snapshot made Plasma claim a fail-safe maximum or active fixed output without new command telemetry. The shared production tooltip now describes the last acknowledged paired percentage or unconfirmed output, independently of mode configuration. Real Qt transport cases cover both directions, null output and stale readings.                                                |
+| Linux ACPI input width                  | A canonical ten-byte `SetDeepFan` input was encoded as an 80-bit integer although the pinned upstream parser uses a 64-bit machine integer on supported targets. Wider signatures now fail before dispatch. Four eight-byte high-bit cases and ten-byte output coverage remain valid. The managed WebSocket guard already blocks that raw setter; this is a direct native API limit, not a new restriction on managed curves or Windows WMI. |
 
 The independent fan-control and frontend reviews found no new confirmed defect;
 their focused checks passed 30 and 26 cases respectively. Browser Connecting
@@ -269,6 +322,8 @@ Omarchy passed 22 Qt checks on both runtimes plus eight installer fixtures.
 The frozen installation, live advisory audit, source Markdown checks, shell
 syntax and portable C++ packing checks also passed. Final remote platform
 results remain linked from PR #15's checks above.
+
+[Back to top](#contents)
 
 ## Installation, removal, services and persistence review
 
@@ -316,11 +371,16 @@ Confirmed failures and fixes:
   hardware initialization. HTTP and WebSocket upgrade attempts receive 503 until
   initialization completes. Real Bun fixtures verify no initialization/restore
   on a port conflict and preserve normal ready-state serving and shutdown.
-- **Hard-linked configuration staging.** A regular `.tmp` hard link passed the
-  prior file-type guard, allowing chmod/truncation to change the durable config
-  or another linked file before rename. A link-count check now rejects it before
-  mutation. The real filesystem fixture preserves bytes and modes for links to
-  both the configuration and an unrelated file, then verifies save recovery.
+- **Settings staging replacement.** The current persistence path removes any
+  existing staging entry by name, then creates a fresh private file with
+  `O_CREAT | O_EXCL | O_NOFOLLOW` before writing and renaming it over the
+  config. A symlink or hard link at the staging path is unlinked without
+  following it and the save proceeds; the durable config and unrelated linked
+  files remain untouched. A directory or otherwise non-unlinkable entry fails
+  without changing its contents, permissions, or target. Real filesystem
+  fixtures cover stale symlinks, hard links, directories, mode preservation,
+  and repeated-save recovery. This supersedes earlier link-count and
+  descriptor-repair staging notes.
 - **Plasma user-package selection and identity.** KPackage's `--show` can find
   a system copy even when no user copy exists. A mismatched metadata ID can also
   redirect removal to a neighboring applet. Helpers now explicitly select the
@@ -373,10 +433,13 @@ and all positive/negative assertions remain intact. The existing real-token
 probe also exceeded its 20-second hosted-runner budget; its test-only limit is
 now 40 seconds with sibling-process cancellation and the same token comparison.
 
+[Back to top](#contents)
+
 ## Complete tracked-file reading
 
 The next 2026-10-18 review began at
-`4a68de5d52c1e07a0084ba4d2c1fa2388f114a61`. Its inventory contained 224 tracked
+`4a68de5d52c1e07a0084ba4d2c1fa2388f114a61`. Counts below are the historical
+snapshot at that revision, not current-HEAD measurements. Its inventory contained 224 tracked
 files: 220 text files with 31,285 lines and four binary assets. Every text file
 was read start to finish, including the entire lockfile, tests, manifests,
 workflows, source, scripts, licenses, and documentation. Bounded reads and
@@ -429,3 +492,5 @@ passed 97 checks without skips; Qt-only 6.12 passed 74 with 23 component skips.
 Omarchy passed 22 checks without skips on both runtimes. Twelve Plasma and eight
 Omarchy installer fixtures passed. Physical hardware and full desktop sessions
 remain separate gates; final remote platform results are linked from PR #15.
+
+[Back to top](#contents)

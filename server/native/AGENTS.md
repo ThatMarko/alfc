@@ -4,18 +4,18 @@
 
 `index.ts` is the application boundary for elevated Linux and Windows hardware operations. Application code must use this boundary; importing a Windows FFI adapter directly on the server event loop bypasses worker isolation and can freeze telemetry or shutdown.
 
-| Files                                                        | Responsibility                                                                                                                                                    |
-| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `index.ts`, `index.test.ts`                                  | Platform selection, independent fan/CPU queues, capability initialization, fatal failure publication, shutdown drain; tests explicitly exercise Linux and Windows |
-| `linux/acpi.ts`, `linux/acpi.test.ts`                        | Serialized `/proc/acpi/call` request/result transport and canonical MOF argument packing                                                                          |
-| `linux/cpuoc.ts`, `linux/cpuoc.test.ts`                      | Intel package RAPL discovery, watt conversion, verified application and rollback                                                                                  |
-| `windows/hardware.ts`, `windows/hardware.test.ts`            | Two lazy worker channels, correlated RPC, deadlines, close/error handling and process-lifetime CPU worker retention                                               |
-| `windows/hardware-protocol.ts`, `windows/hardware.worker.ts` | Internal typed RPC and sequential execution on each worker's owning thread                                                                                        |
-| `windows/acpi.ts`, `windows/acpi.test.ts`                    | WmiDll ABI declaration, named arguments, rooted FFI buffers, byte decoding and COM adapter lifecycle                                                              |
-| `windows/wmidll/`                                            | MSVC-built C++ WMI COM implementation, output packing, portable packing tests and Windows COM tests                                                               |
-| `windows/cpuoc.ts`, `windows/cpuoc.test.ts`                  | Optional CPUOC FFI prototype, initialization, native error ownership and permanent rollback failure handling                                                      |
-| `windows/cpuoc-dotnet/`                                      | Experimental NativeAOT exports and executable tests using an SDK substitute                                                                                       |
-| `windows/IntelOverclockingSDK.dll`                           | Proprietary managed SDK dependency; its presence does not establish a complete or working NativeAOT dependency graph                                              |
+| Files                                                                                           | Responsibility                                                                                                                                                    |
+| ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `index.ts`, `index.test.ts`                                                                     | Platform selection, independent fan/CPU queues, capability initialization, fatal failure publication, shutdown drain; tests explicitly exercise Linux and Windows |
+| `linux/acpi.ts`, `linux/acpi.test.ts`                                                           | Linux `/proc/acpi/call` request/result transport and canonical MOF argument packing; `index.ts` serializes these calls through its queue                          |
+| `linux/cpuoc.ts`, `linux/cpuoc.test.ts`                                                         | Intel package RAPL discovery, watt conversion, verified application and rollback                                                                                  |
+| `windows/hardware.ts`, `windows/hardware.test.ts`                                               | Two lazy worker channels, correlated RPC, deadlines, close/error handling and process-lifetime CPU worker retention                                               |
+| `windows/hardware-protocol.ts`, `windows/hardware.worker.ts`, `windows/hardware.worker.test.ts` | Internal typed RPC and sequential execution on each worker's owning thread                                                                                        |
+| `windows/acpi.ts`, `windows/acpi.test.ts`                                                       | WmiDll ABI declaration, named arguments, rooted FFI buffers, byte decoding and COM adapter lifecycle                                                              |
+| `windows/wmidll/`, `WmiOutput.test.cpp`, `WmiNative.test.cpp`                                   | MSVC-built C++ WMI COM implementation, portable output-packing tests, and Windows COM tests                                                                       |
+| `windows/cpuoc.ts`, `windows/cpuoc.test.ts`                                                     | Optional CPUOC FFI prototype, initialization, native error ownership and permanent rollback failure handling                                                      |
+| `windows/cpuoc-dotnet/`                                                                         | Experimental NativeAOT exports and executable tests using an SDK substitute                                                                                       |
+| `windows/IntelOverclockingSDK.dll`                                                              | Proprietary managed SDK dependency; its presence does not establish a complete or working NativeAOT dependency graph                                              |
 
 ## Public API and data contract
 
@@ -68,19 +68,67 @@ Intel package zones expose an independent `enabled` attribute. Require a readabl
 
 The application creates separate WMI and CPU worker instances from the same `hardware.worker.ts` entry point. A stalled optional XTU operation must neither block WMI's queue nor terminate its worker. Each worker serializes its own RPC operations. Keep imports in the worker free of top-level `await` before its message handler is installed; Bun can otherwise drop early messages.
 
-Bun's main-thread watchdogs bound WMI and CPU initialization to 20 seconds, ordinary calls to 5 seconds, and WMI cleanup to 2 seconds. WmiDll additionally uses a 3-second semisynchronous method deadline. These are failure detection bounds, not cancellation guarantees. WMI initialization makes up to three attempts with 1-second backoff inside a 15-second deadline, unless a fatal timeout or shutdown stops it first. A JavaScript `Promise.race` around synchronous main-thread FFI cannot enforce a deadline.
+Bun's main-thread watchdogs and native failure semantics:
 
-An unexpected worker `close` or `error`, a parent watchdog expiry, or a native permanent failure poisons that channel. Reject outstanding requests and future calls; never create a replacement worker or retry an operation whose completion is uncertain. WMI failure publishes both fan/GPU capabilities as unavailable and stops future monitoring intervals. CPU failure downgrades CPU capability only. Both publish `restartRequired` for connected and newly connecting clients.
+- WMI/CPU initialization: 20 seconds; ordinary calls: 5 seconds; WMI cleanup:
+  2 seconds. WmiDll adds a 3-second semisynchronous method deadline. These are
+  failure-detection bounds, not cancellation guarantees.
+- WMI initialization makes up to three attempts with 1-second backoff inside a
+  15-second deadline, unless a fatal timeout stops it first; normal shutdown
+  does not cancel an in-flight retry loop directly, while the server's overall
+  13-second hard deadline can terminate the process.
+- An unexpected worker `close`/`error`, parent watchdog expiry, or native
+  permanent failure poisons that channel. Reject outstanding requests and
+  future calls; never create a replacement worker or retry an operation whose
+  completion is uncertain.
+- WMI failure publishes both fan/GPU capabilities as unavailable and stops
+  future monitoring intervals. CPU failure downgrades CPU capability only. Both
+  publish `restartRequired` for connected and newly connecting clients.
+- A JavaScript `Promise.race` around synchronous main-thread FFI cannot enforce
+  a deadline.
 
 Windows native release builds require the x64 MSVC target. WmiDll rejects fractional/coerced numeric values and malformed parameter IDs; completion-status transport failures also poison the channel because the hardware outcome is unknown.
 
-WmiDll ABI **2** exports `wmi_abi_version`, `wmi_init`, `wmi_get`, `wmi_get_named`, `wmi_set`, `wmi_set_named`, `wmi_cleanup` and `wmi_get_last_error`. Rebuild the DLL whenever its ABI changes. The result buffer is a `Float64Array` whose elements contain canonical bytes, not one double per original WMI output field. Keep argument/result buffers and cached method-name buffers rooted until the synchronous call returns. Never close the DLL while a native call is active or call COM cleanup from another thread.
+WmiDll ABI **2** exports `wmi_abi_version`, `wmi_init`, `wmi_get`,
+`wmi_get_named`, `wmi_set`, `wmi_set_named`, `wmi_cleanup` and
+`wmi_get_last_error`. Rebuild the DLL whenever its ABI changes. The result buffer
+is a `Float64Array` whose elements contain canonical bytes, not one double per
+original WMI output field. Keep argument/result buffers and cached method-name
+buffers rooted until the synchronous call returns. Never close the DLL while a
+native call is active or call COM cleanup from another thread.
+
+WmiDll return-code contract:
+
+| Return | Meaning and channel effect                                                                                                                       |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `0`    | Success; decoded output is valid.                                                                                                                |
+| `-1`   | Ordinary native failure; the error string explains the failure while the channel remains usable.                                                 |
+| `-2`   | Timed-out/permanently unknown completion (`WBEM_E_TIMED_OUT` or lost completion status); poison the channel because hardware outcome is unknown. |
+
+A poisoned WMI/CPU channel rejects outstanding and future calls for that channel;
+WMI failure removes fan/GPU capabilities, while CPU failure removes only CPU
+tuning. Both publish `restartRequired`. The DLL uses `ROOT\WMI` classes
+`GB_WMIACPI_Get`/`GB_WMIACPI_Set`; COM initialization, calls, and cleanup stay on
+one owning thread.
+
+WmiDll build and COM notes: `server/native/windows/wmidll/build.bat` compiles
+x64 with MSVC `/O2 /MT /LD /EHsc`, links the WMI/OLE libraries, rejects
+non-x64 builds, and emits `WmiDll.dll` in the `wmidll` directory for staging
+beside the executable.
 
 The WMI error string belongs to the DLL; copy it without freeing it. CPUOC error strings are allocated with `CoTaskMem` and must be copied then freed with `cpuoc_free_string`, including exceptional paths. Bun `CString` copies the string contents.
 
 .NET explicitly does **not** support unloading NativeAOT libraries through `FreeLibrary` / `dlclose`. Do not call `lib.close()` for CPUOC or terminate its CPU worker during normal cleanup or timeout handling. Retain the handle/worker, reject further parent requests and `unref()` the worker so the process can exit. Process exit is the lifetime boundary.
 
-Compiled Windows builds must include `native/windows/hardware.worker.ts` as an additional Bun entry point. Its embedded path is `native/windows/hardware.worker.js`; source mode resolves the worker beside `hardware.ts`. In compiled executables, DLLs are external files beside `process.execPath`. Running source with `NODE_ENV=production` still uses the source paths; production mode does not imply compilation. Source mode uses `windows/wmidll/WmiDll.dll` and `windows/CPUOC.dll`.
+Compiled Windows builds must include `server/native/windows/hardware.worker.ts`
+as an additional Bun entry point. Its embedded path is
+`native/windows/hardware.worker.js`; source mode resolves the worker beside
+`hardware.ts`. In compiled executables, DLLs are external files beside
+`process.execPath`. Running source with `NODE_ENV=production` still uses the
+source paths; production mode does not imply compilation. Repository-relative
+source DLL paths are `server/native/windows/wmidll/WmiDll.dll` and
+`server/native/windows/CPUOC.dll` (resolved relative to
+`server/native/windows/`).
 
 ## CPUOC prototype limits
 
@@ -90,7 +138,7 @@ The bundled Intel SDK 6.5 is a .NET Framework assembly using WCF and other depen
 
 ## Validation
 
-From the repository root:
+Linux-host checks from the repository root:
 
 ```bash
 bun x vitest run server/native
@@ -101,7 +149,18 @@ c++ -std=c++17 -Wall -Wextra -Werror server/native/windows/wmidll/WmiOutput.test
 dotnet run --project server/native/windows/cpuoc-dotnet/CPUOC.Tests.csproj
 ```
 
-On Windows with the MSVC developer environment, run `bun run --cwd server build:wmidll`, then build/run `WmiNative.test.cpp` from `windows/wmidll` with `cl /nologo /EHsc WmiNative.test.cpp /link ole32.lib oleaut32.lib wbemuuid.lib`. These tests exercise COM invocation using deterministic substitutes, not laptop firmware. Do not run the adapter debug entry points during CI: they attempt real hardware initialization when native DLLs are present.
+Windows/MSVC checks with an x64 developer environment:
+
+```cmd
+bun run --cwd server build:wmidll
+cd server\native\windows\wmidll
+cl /nologo /EHsc WmiNative.test.cpp /Fe:"%TEMP%\alfc-wmi-native-test.exe" /link ole32.lib oleaut32.lib wbemuuid.lib
+"%TEMP%\alfc-wmi-native-test.exe"
+```
+
+These tests exercise COM invocation using deterministic substitutes, not laptop
+firmware. Do not run the adapter debug entry points during CI: they attempt real
+hardware initialization when native DLLs are present.
 
 Unit tests, cross-compilation, managed API compilation, source/compiled worker smoke tests and substitute SDK/COM tests establish distinct properties. Report which ran. Firmware compatibility, privileges, installed XTU service behavior, actual fan RPM, thermal behavior and power-limit readback require a supported physical laptop. Bun FFI and worker termination remain experimental upstream APIs; preserve process-lifetime and timeout safeguards when upgrading Bun.
 

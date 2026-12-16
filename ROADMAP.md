@@ -1,7 +1,8 @@
 # ALFC Roadmap
 
 This distinguishes code on the merged default branch, `master`, from proposed work.
-It does not certify hardware compatibility or announce a stable release.
+It does not certify hardware compatibility or announce a stable release. Current
+version and release history are tracked in [CHANGELOG.md](CHANGELOG.md).
 Use [issues](https://github.com/ThatMarko/alfc/issues) for bug reports and
 feature requests, [pull requests](https://github.com/ThatMarko/alfc/pulls) for
 current changes, and

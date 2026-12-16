@@ -16,13 +16,12 @@ credentials or unrelated personal information. Community-conduct reports use
 
 ## Version status
 
-PR #1 is merged into `master`. On 2026-11-06, the latest published release
-was `v2.0.0-alpha.7`, marked as a prerelease and built before that merge. Older
-alpha drafts also exist. Package metadata `2.0.0-alpha.8` on `master` names the
-next prerelease and does not announce a stable release or a support SLA.
-`v2.0.0-alpha.7` artifacts report their version as `2.0.0`. Report mainline
-issues with a commit hash and released issues with their exact tag; alpha
-artifacts can use different native helpers and do not establish current behavior.
+Current version status, the latest published release, and artifact-version
+caveats are recorded in [CHANGELOG.md](CHANGELOG.md). PR #1 is merged into
+`master`; package metadata names the next prerelease and does not announce a
+stable release or a support SLA. Report mainline issues with a commit hash and
+released issues with their exact tag; alpha artifacts can use different native
+helpers and do not establish current behavior.
 
 ## Trust boundaries
 
@@ -48,8 +47,10 @@ artifacts can use different native helpers and do not establish current behavior
   managed fan setters are blocked to preserve controller ownership.
 - Production configuration resides beside the executable (or at
   `ALFC_CONFIG_PATH`, as used by the Arch package). Protect its directory and
-  binaries against unprivileged modification. Invalid fields in a parseable
-  configuration reset individually while valid settings are preserved;
+  binaries against unprivileged modification. Invalid field groups in a
+  parseable configuration reset to safe defaults while independently valid groups
+  are preserved (`pl1` and `pl2` reset together when either is invalid; see
+  [CONFIGURATION.md](CONFIGURATION.md#loading-and-validation-rules));
   unreadable, unparseable, or non-object files use defaults. Validation bounds
   are not proof that those settings are appropriate for a particular laptop.
 - Windows WMI executes native COM/FFI in a dedicated worker. Optional CPU tuning

@@ -1,24 +1,85 @@
 # ALFC Plasma 6 widget
 
-The `org.kde.alfc` applet is a native QML client for the ALFC backend. It provides panel, system-tray, and desktop representations. It installs separately from the fan-control service and requires a running backend with **protocol 1.1 or a newer major-1 minor version**. Protocol 1.0 backends are rejected because they cannot reliably echo request IDs.
+The `org.kde.alfc` **widget** is a native QML client for the ALFC backend; its
+KPackage applet ID is `org.kde.alfc`, while paths and commands use `plasmoid`.
+It provides panel, system-tray, and desktop representations. It installs
+separately from the fan-control service and requires a running backend with
+**protocol 1.1 or a newer major-1 minor version**. Protocol 1.0 backends are
+rejected because they cannot reliably echo request IDs; see the wire contract in
+[common/PROTOCOL.md](../common/PROTOCOL.md) and version rules in
+[common/COMPATIBILITY.md](../common/COMPATIBILITY.md).
 
-The widget supports the same primary controls as the web interface. Raw WMI/ACPI diagnostics and update notifications remain in the web interface; the widget opens that interface from its heading and context menu.
+The widget supports the same primary controls as the web interface. Raw
+WMI/ACPI diagnostics and update notifications remain in the web interface; the
+widget opens that interface from its heading and context menu.
+
+Contents:
+
+- [Quick start](#quick-start)
+- [Controls and backend state](#controls-and-backend-state)
+- [Panel, tray, and desktop behavior](#panel-tray-and-desktop-behavior)
+- [Installation and removal](#installation-and-removal)
+- [Configuration](#configuration)
+- [Development and validation](#development-and-validation)
+- [Source map and API references](#source-map-and-api-references)
+
+## Quick start
+
+1. Install and start the ALFC backend using [LINUX.md](../LINUX.md) or
+   [WINDOWS.md](../WINDOWS.md); the widget cannot control hardware without it.
+2. Install the Qt/KDE runtime packages from [DEPENDENCIES.md](DEPENDENCIES.md).
+3. As your desktop user (not with `sudo`), run `./plasmoid/install.sh` from an
+   extracted release or source checkout.
+4. Add **Aorus Laptop Fan Control** through Plasma's **Add Widgets** dialog, then
+   open **Configure Widget → General** for the [Server URL and interface settings](#configuration).
 
 ## Controls and backend state
 
-| Control            | Accepted values                                                                                                                                                                                                 | Availability                                                                             |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| Auto/fixed mode    | Automatic curves or the stored fixed preset                                                                                                                                                                     | Disabled when the backend reports fan control unavailable.                               |
-| Fixed preset       | Whole percentages from `0` to `100`                                                                                                                                                                             | Can be saved while automatic mode is active; saving a preset does not enable fixed mode. |
-| CPU/GPU fan curves | Nonempty tables of at most 16 points; strictly increasing temperatures from `0` to `90°C`; speeds from `0` to `100%`, non-decreasing, with the last point at least `85%` by `90°C`; fractional values supported | Both tables are validated and saved together.                                            |
-| CPU power limits   | Whole `PL1` from `15` to `115 W` and `PL2` from `15` to `150 W`, with `PL1` no higher than `PL2`                                                                                                                | Shown only when `isCpuTuningAvailable` is `true`.                                        |
-| GPU boost          | Enabled or disabled                                                                                                                                                                                             | Shown only when `isGpuBoostAvailable` is `true`.                                         |
+| Control            | Accepted values                                      | Availability                                                                               |
+| ------------------ | ---------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Auto/fixed mode    | Automatic curves or the stored fixed preset          | Disabled when the backend reports fan control unavailable.                                 |
+| Fixed preset       | Whole percentage from `0` to `100`                   | Can be saved while automatic mode is active; saving a preset does not enable fixed mode.   |
+| CPU/GPU fan curves | Automatic-mode threshold tables; both saved together | See [accepted curve values](#accepted-values).                                             |
+| CPU power limits   | Whole-watt `PL1`/`PL2` limits                        | Shown only when `isCpuTuningAvailable` is `true`; see [accepted values](#accepted-values). |
+| GPU boost          | Enabled or disabled                                  | Shown only when `isGpuBoostAvailable` is `true`.                                           |
+
+#### Accepted values
+
+- **Fan curves:** nonempty tables of at most 16 points; strictly increasing
+  temperatures from `0` to `90°C`; speeds from `0` to `100%`, non-decreasing,
+  with the last point at least `85%` by `90°C`; fractional values are supported.
+  Both CPU and GPU tables are validated and saved together.
+- **Fixed preset:** whole percentages from `0` to `100`; it can be saved while
+  automatic mode is active without enabling fixed mode.
+- **CPU power limits:** whole `PL1` from `15` to `115 W` and `PL2` from `15` to
+  `150 W`, with `PL1` no higher than `PL2`; shown only when
+  `isCpuTuningAvailable` is `true`.
 
 The backend's state broadcasts determine active configuration, including changes made by another client. A missing optional fan-availability flag retains the legacy permissive behavior; an explicit `false` disables fan commands. CPU tuning and GPU boost require explicit availability. The service performs the final validation and hardware calls.
 
-Fan output comes from telemetry, not from the stored preset. `0%` is a valid reported output; `null` is unconfirmed output. Automatic-mode percentages in the compact view are targets. The fan graph displays temperature thresholds rather than linear interpolation: the first point applies below its temperature, and each subsequent point changes the target at its temperature. Both fans use the higher CPU/GPU target, with the backend's ramping rules determining the applied output.
+- **Reported output:** fan output comes from telemetry, not from the stored
+  preset. `0%` is a valid reported output; `null` is unconfirmed output.
+- **Automatic mode and the graph:** automatic-mode percentages in the compact
+  view are targets. The fan graph displays temperature thresholds rather than
+  linear interpolation: the first point applies below its temperature, and each
+  subsequent point changes the target at its temperature.
+- **Shared heat pipes:** both fans use the higher CPU/GPU target, with the
+  backend's ramping rules determining the applied output.
 
-Curve drafts survive state updates and reconnects to the same endpoint. Fixed-percentage and power-limit drafts survive updates to unrelated fields; an authoritative change to the same field resynchronizes that field, including while it has keyboard focus. The fan-curve **Reload** action discards curve drafts and clears their unsaved/error feedback; fixed-percentage and power-limit drafts resynchronize when their authoritative field changes or the endpoint changes. Changing the Server URL loads the new backend's curves, fixed preset, and power limits instead of carrying drafts between machines. A curve ending at `90°C` can still gain points: **Add Point** inserts a valid threshold into an existing gap rather than appending past the `90°C` ceiling. A curve whose last point is below `90°C` appends a valid point up to `90°C`, and a curve already at 16 points cannot gain another.
+### Drafts, edits, and reloads
+
+Curve drafts survive state updates and reconnects to the same endpoint.
+Fixed-percentage and power-limit drafts survive updates to unrelated fields; an
+authoritative change to the same field resynchronizes that field, including
+while it has keyboard focus. The fan-curve **Reload** action discards curve
+drafts and clears their unsaved/error feedback; fixed-percentage and power-limit
+drafts resynchronize when their authoritative field changes or the endpoint
+changes. Changing the Server URL loads the new backend's curves, fixed preset,
+and power limits instead of carrying drafts between machines. A curve ending at
+`90°C` can still gain points: **Add Point** inserts a valid threshold into an
+existing gap rather than appending past the `90°C` ceiling. A curve whose last
+point is below `90°C` appends a valid point up to `90°C`, and a curve already at
+16 points cannot gain another.
 
 ## Panel, tray, and desktop behavior
 
@@ -28,9 +89,44 @@ Curve drafts survive state updates and reconnects to the same endpoint. Fixed-pe
 - The tooltip shows connection and telemetry status. Sensor failures, native-service restart guidance, and failed actions remain visible even when another feature still sends telemetry.
 - Left-click or keyboard activation opens or closes the popup. Middle-click switches automatic/fixed mode when fan control is available and no mode change is pending. The context menu also offers mode switching, reconnect, and web interface actions alongside Plasma's built-in widget configuration entry.
 
-Telemetry becomes stale after ten seconds without a valid update. If no telemetry arrives within ten seconds of the first validated state with fan control available on a connection, the widget shows **Telemetry unavailable**, keeps readings blank, and offers **Reconnect**. Further state snapshots and pongs do not extend that deadline; valid telemetry clears the warning. When fan control is explicitly unavailable, the backend stops monitoring and no missing-telemetry warning is shown. Cached readings and sensor-failure flags remain visible as last-known information rather than live telemetry. Reconnecting or fan control becoming available again starts a new deadline. A sensor-failure packet contains last-known temperatures, which are not presented as current sensor readings. Its tooltip reports the last acknowledged paired fan command, or unconfirmed output; a mode-settings broadcast alone does not establish a newly applied command or physical fan rotation. `restartRequired` displays persistent guidance to restart ALFC while unaffected capabilities remain usable. **Reconnect Backend** only reconnects the widget; it does not restart the service or restore a failed native channel.
+### Telemetry and status
 
-Each mutation carries a unique `requestId`. Replies without that ID cannot complete a pending operation. The widget permits at most sixty-four outstanding requests locally; the backend admits at most four queued requests per connection and sixty-four across all clients, so a larger burst receives a correlated `BUSY` error. Further local commands fail until a request completes. Disconnects cancel pending UI operations; requests time out after sixty seconds. A timeout does not prove the backend rejected a change, so the widget does not automatically resend hardware commands. Later state broadcasts still update the displayed configuration. Text pings run every twenty-five seconds, and a missing pong eventually forces a reconnect with retry delays capped at thirty seconds.
+- **Freshness:** telemetry becomes stale after ten seconds without a valid
+  update. If no telemetry arrives within ten seconds of the first validated
+  state with fan control available on a connection, the widget shows
+  **Telemetry unavailable**, keeps readings blank, and offers **Reconnect**.
+- **Deadline rules:** further state snapshots and pongs do not extend that
+  deadline; valid telemetry clears the warning. When fan control is explicitly
+  unavailable, the backend stops monitoring and no missing-telemetry warning is
+  shown. Reconnecting or fan control becoming available again starts a new
+  deadline.
+- **Sensor failure:** cached readings and sensor-failure flags remain visible as
+  last-known information rather than live telemetry; a sensor-failure packet
+  contains last-known temperatures, not current readings. Its tooltip reports
+  the last acknowledged paired fan command or unconfirmed output; a mode-settings
+  broadcast alone does not establish a newly applied command or physical fan
+  rotation.
+- **Restart guidance:** `restartRequired` displays persistent guidance to
+  restart ALFC while unaffected capabilities remain usable. **Reconnect Backend**
+  only reconnects the widget; it does not restart the service or restore a failed
+  native channel.
+
+### Requests, timeouts, and health checks
+
+- **Correlation:** each mutation carries a unique `requestId`. Replies without
+  that ID cannot complete a pending operation.
+- **Queue limits:** the widget permits at most sixty-four outstanding requests
+  locally; the backend admits at most four queued requests per connection and
+  sixty-four across all clients, so a larger burst receives a correlated `BUSY`
+  error. Further local commands fail until a request completes.
+- **Timeout and disconnect:** disconnects cancel pending UI operations; requests
+  time out after sixty seconds. A timeout does not prove the backend rejected a
+  change, so the widget does not automatically resend hardware commands. Later
+  state broadcasts still update the displayed configuration.
+- **Heartbeats:** text pings run every twenty-five seconds, and a missing pong
+  eventually forces a reconnect with retry delays capped at thirty seconds.
+
+### Handshake, readiness, and clock changes
 
 The connection handshake and the subsequent wait for a validated settings snapshot each have a ten-second deadline. Invalid snapshots and heartbeat traffic do not extend the settings deadline; losing readiness after an invalid update starts a new deadline. A timeout reconnects without replaying commands. Malformed success/error envelopes cannot confirm pending operations; optional method metadata must be strings when supplied, and errors must contain a string diagnostic.
 
@@ -57,7 +153,7 @@ kpackagetool6 --type Plasma/Applet --upgrade plasmoid/package
 
 Add **Aorus Laptop Fan Control** through Plasma's **Add Widgets** dialog. Because `EnabledByDefault` is `true`, the widget also registers in the System Tray automatically once installed; you can adjust its visibility (Shown when relevant, Always shown, or Disabled) in **Configure System Tray → Entries**. After an upgrade, an existing applet may need to be removed and re-added, or the Plasma session restarted, to reload its QML.
 
-KPackage upgrades only to a numerically greater `KPlugin.Version`: it compares versions with `QVersionNumber`, which ignores a SemVer prerelease suffix ([KPackage `isVersionNewer`](https://invent.kde.org/frameworks/kpackage/-/blob/v6.31.0/src/kpackage/private/utils.h), unchanged since KF 6.0). Moving between releases with the same numeric version, such as from `v2.0.0-alpha.7` (`2.0.0`) to `v2.0.0-alpha.8` or from a `2.0.0` release candidate to stable `2.0.0`, is refused as already installed and leaves the working copy in place. Run `./plasmoid/uninstall.sh` and then `./plasmoid/install.sh` instead; Plasma's applet configuration is preserved.
+KPackage upgrades only to a numerically greater `KPlugin.Version`: it compares versions with `QVersionNumber`, which ignores a SemVer prerelease suffix ([KPackage `isVersionNewer`](https://invent.kde.org/frameworks/kpackage/-/blob/v6.31.0/src/kpackage/private/utils.h) at the pinned v6.31.0 reference; verify the comparison in your installed KPackage version). Moving between releases with the same numeric version, such as from `v2.0.0-alpha.7` (`2.0.0`) to `v2.0.0-alpha.8` or from a `2.0.0` release candidate to stable `2.0.0`, is refused as already installed and leaves the working copy in place. Run `./plasmoid/uninstall.sh` and then `./plasmoid/install.sh` instead; Plasma's applet configuration is preserved.
 
 Remove widget instances and uninstall the user package:
 
@@ -92,7 +188,7 @@ plasmoidviewer -a plasmoid/package
 plasmawindowed org.kde.alfc
 ```
 
-The development-only Qt test runner uses PySide6. Installation, matching KDE import paths, and required native libraries are described in [DEPENDENCIES.md](DEPENDENCIES.md#development-checks).
+The development-only Qt test runner uses PySide6. Installation, matching KDE import paths, and required native libraries are described in [DEPENDENCIES.md](DEPENDENCIES.md#development-checks); the repository-wide command reference is in [CONTRIBUTING.md](../CONTRIBUTING.md#checks), and [TESTING.md](../TESTING.md) maps every tier and its limits.
 
 ```bash
 python3 plasmoid/run_qml_tests.py --tier qt-only

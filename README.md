@@ -10,16 +10,27 @@ KDE Plasma 6 widget and an Omarchy status-bar module.
 
 This fork builds on
 [Andreas Opferkuch's original project](https://github.com/s-h-a-d-o-w/alfc).
-The current implementation is merged into the default branch, `master`. Package metadata on `master` says
-`2.0.0-alpha.8`, the next prerelease being prepared; the latest published
-release, checked on 2026-11-06, is still the
+The current implementation is merged into the default branch, `master`. Package
+metadata names `2.0.0-alpha.8`, the next prerelease; the latest published
+release is still the
 [v2.0.0-alpha.7 prerelease](https://github.com/ThatMarko/alfc/releases/tag/v2.0.0-alpha.7),
-which predates that merge. There is no stable release yet, and no laptop model
-is certified.
+which predates that merge. Current release status and artifact-version caveats
+are tracked in [CHANGELOG.md](CHANGELOG.md). There is no stable release yet, and
+no laptop model is certified.
 
 ![Web UI with simulated telemetry](assets/screenshot.png)
 
 The screenshot uses simulated readings; it is not a hardware validation result.
+
+## Contents
+
+- [How it works](#how-it-works)
+- [Hardware and platform support](#hardware-and-platform-support)
+- [Choose how you use ALFC](#choose-how-you-use-alfc)
+- [Get started](#get-started)
+- [Safety notes](#safety-notes)
+- [Development](#development)
+- [Documentation](#documentation)
 
 ## How it works
 
@@ -39,6 +50,13 @@ flowchart LR
   addresses only (`127.0.0.1` and `::1`) and has no login, so it must not be
   exposed to a network.
 
+Terms used in these guides: the **service** (also called the **backend**) is the
+privileged process; the **web UI** is the browser dashboard; the **Plasma
+widget** (or **plasmoid**) and **Omarchy module** are optional clients. A **fan
+curve** (or **fan table**) is the threshold list; **target** is what the
+controller aims for, and **applied speed** is the last firmware-acknowledged
+fan percentage—not measured RPM. See [GLOSSARY.md](GLOSSARY.md) for all terms.
+
 [ARCHITECTURE.md](ARCHITECTURE.md) explains the design in detail.
 
 ## Hardware and platform support
@@ -47,33 +65,20 @@ The backend detects fan control, GPU boost, and CPU power tuning separately.
 The web UI and widget use those runtime capabilities; a supported fan controller
 does not establish CPU-tuning or GPU-boost support.
 
-| Function                          | Linux                                                    | Windows                                                               |
-| --------------------------------- | -------------------------------------------------------- | --------------------------------------------------------------------- |
-| Fan control and temperature reads | `acpi_call`, with compatible firmware methods            | ABI 2 `WmiDll.dll`, with compatible vendor WMI provider               |
-| GPU boost                         | Supported vendor ACPI method, when detected              | Supported vendor WMI method, when detected                            |
-| CPU power limits                  | Writable Intel RAPL constraints, when detected           | Optional experimental CPUOC adapter; not included in release archives |
-| Desktop integration               | KDE Plasma 6 widget; Omarchy 4.0.4–4.6.0 status/launcher | Use the web UI                                                        |
+- **Linux:** fan control, sensors, and GPU boost use `/proc/acpi/call` through
+  the `acpi_call` kernel module and compatible firmware methods. CPU power
+  limits use an enabled Intel RAPL package-zero zone, when detected.
+- **Windows:** fan control, sensors, and GPU boost use ABI 2 `WmiDll.dll` with a
+  compatible vendor WMI provider and an elevated service. CPU power limits are
+  an optional experimental CPUOC adapter excluded from standard archives; see
+  [PORTING_REVIEW.md](PORTING_REVIEW.md).
 
-The bundled Intel SDK is a legacy managed .NET Framework assembly with additional
-XTU/WCF dependencies. Its presence does **not** make the experimental .NET 8
-NativeAOT CPUOC adapter deployable. NativeAOT publishing and actual driver
-compatibility remain unverified; see [PORTING_REVIEW.md](PORTING_REVIEW.md).
-Windows version alone does not determine whether CPU tuning works.
-
-These are historical community reports from earlier ALFC implementations, not
-certification of the current native bindings:
-
-| Model        | Fan control reports  | CPU limit reports | GPU boost reports    |
-| ------------ | -------------------- | ----------------- | -------------------- |
-| Aorus 15G    | Windows 10/11, Linux | Windows 10, Linux | Windows 10/11, Linux |
-| Aorus 15G XC | Windows 10, Linux    | Windows 10, Linux | Unconfirmed          |
-| Aorus 15P XD | Windows 10           | Windows 10        | Unconfirmed          |
-| Aorus 15 FSB | Windows 11           | Unconfirmed       | Unconfirmed          |
-| Aorus 5 SE4  | Windows 11           | Unconfirmed       | Unconfirmed          |
-| Aero 15 SA   | Windows 10/11, Linux | Unconfirmed       | Unconfirmed          |
-
-Report the exact model, firmware, OS, driver, and ALFC revision when confirming
-support. GPU boost methods are particularly model-dependent.
+[HARDWARE.md](HARDWARE.md) contains the full function matrix, historical
+community reports, and report-collection guidance. These community reports are
+not certification of current native bindings. No laptop model is certified;
+report the exact model, firmware, OS, driver, and ALFC revision through the
+[hardware report template](https://github.com/ThatMarko/alfc/issues/new?template=hardware_report.yml&title=%5BHardware+report%5D+)
+or [the issue tracker](https://github.com/ThatMarko/alfc/issues).
 
 ## Choose how you use ALFC
 
@@ -95,14 +100,18 @@ Every setup needs the service. The interfaces are optional and can be combined.
      [aur/README.md](aur/README.md).
    - **Windows:** [WINDOWS.md](WINDOWS.md) covers the vendor WMI requirement,
      `install.bat`, a temporary run with `run.bat`, upgrades, and removal.
-3. **Open `http://localhost:5522`** after the service log reports
+3. **Verify the download and inspect the archive** before running it with
+   elevation: see [VERIFYING_RELEASES.md](VERIFYING_RELEASES.md).
+4. **Open `http://localhost:5522`** after the service log reports
    `Start finished`.
-4. **Optionally add a desktop integration** as your normal user (not with
+5. **Optionally add a desktop integration** as your normal user (not with
    `sudo`): the [Plasma widget](plasmoid/README.md) or the
    [Omarchy module](OMARCHY.md).
 
-[OPERATIONS.md](OPERATIONS.md) explains configuration, what a healthy start
-looks like, how to read the dashboard, and troubleshooting.
+[OPERATIONS.md](OPERATIONS.md) explains healthy startup, how to read the
+dashboard, configuration, and troubleshooting. [CONFIGURATION.md](CONFIGURATION.md)
+is the full settings reference, and [ERRORS_AND_LOGS.md](ERRORS_AND_LOGS.md)
+maps error codes and log prefixes to actions.
 
 ## Safety notes
 
@@ -123,8 +132,9 @@ looks like, how to read the dashboard, and troubleshooting.
   prevent it; check the log if fans behave unexpectedly after stopping.
 - **Local only.** The WebSocket API has no authentication. Remote access and
   reverse proxies are unsupported.
-- **Update check.** The web UI asks GitHub for a newer release when the page
-  loads and every 12 hours. Hardware control never needs Internet access.
+- **Update check.** Once a validated backend snapshot loads the dashboard, the
+  web UI asks GitHub for a newer release and repeats 12 hours after each check
+  settles. Hardware control never needs Internet access.
 
 ## Development
 
@@ -144,34 +154,49 @@ Run the web UI as a normal user and the backend elevated, in two terminals:
 Windows, use an administrator terminal without `sudo`). Development runs load
 the repository's `alfc.config.json` but never save to it.
 
-[CONTRIBUTING.md](CONTRIBUTING.md) explains the toolchain, the repository
-layout, hardware-free testing and pull requests.
+[CONTRIBUTING.md](CONTRIBUTING.md) is the canonical toolchain and command
+reference. [TESTING.md](TESTING.md) explains each test tier and what it does and
+does not prove. The [tooling reference](https://github.com/ThatMarko/alfc/blob/master/tools/README.md)
+documents contributor-only scripts in `tools/`.
 
 ## Documentation
 
+All relative links below are included in release archives; source-only paths use
+absolute GitHub URLs. Run `bun run check:docs` after editing Markdown.
+
 **Using ALFC**
 
-| Document                                             | Purpose                                                                   |
-| ---------------------------------------------------- | ------------------------------------------------------------------------- |
-| [LINUX.md](LINUX.md)                                 | Linux requirements, installation, upgrades, removal and troubleshooting   |
-| [WINDOWS.md](WINDOWS.md)                             | Windows requirements, installation, upgrades, removal and troubleshooting |
-| [OPERATIONS.md](OPERATIONS.md)                       | Configuration, healthy startup, dashboard states, diagnostics             |
-| [plasmoid/README.md](plasmoid/README.md)             | KDE Plasma 6 widget installation, settings and behavior                   |
-| [plasmoid/DEPENDENCIES.md](plasmoid/DEPENDENCIES.md) | Qt/KDE packages for the widget and its tests                              |
-| [OMARCHY.md](OMARCHY.md)                             | Omarchy bar module setup and status meanings                              |
-| [aur/README.md](aur/README.md)                       | Unpublished Arch package template and its maintenance                     |
-| [SECURITY.md](SECURITY.md)                           | Vulnerability reporting and trust boundaries                              |
+| Document                                             | Purpose                                                                              |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| [CONFIGURATION.md](CONFIGURATION.md)                 | Config paths, field bounds, validation/reset rules, atomic saves, backup and restore |
+| [HARDWARE.md](HARDWARE.md)                           | Function support matrix, community history, and how to collect a hardware report     |
+| [OPERATIONS.md](OPERATIONS.md)                       | Healthy startup, dashboard states, diagnostics, logs, troubleshooting                |
+| [ERRORS_AND_LOGS.md](ERRORS_AND_LOGS.md)             | Wire error codes, client states, log prefixes, and recovery steps                    |
+| [VERIFYING_RELEASES.md](VERIFYING_RELEASES.md)       | Checksums, archive inspection, settings backup, upgrade and rollback                 |
+| [LINUX.md](LINUX.md)                                 | Linux requirements, installation, upgrades, removal, troubleshooting                 |
+| [WINDOWS.md](WINDOWS.md)                             | Windows requirements, installation, upgrades, removal, troubleshooting               |
+| [plasmoid/README.md](plasmoid/README.md)             | KDE Plasma 6 widget installation, settings, and behavior                             |
+| [plasmoid/DEPENDENCIES.md](plasmoid/DEPENDENCIES.md) | Qt/KDE packages for the widget and its tests                                         |
+| [OMARCHY.md](OMARCHY.md)                             | Omarchy bar module setup, status meanings, and troubleshooting                       |
+| [aur/README.md](aur/README.md)                       | Unpublished Arch package template and its maintenance                                |
+| [SECURITY.md](SECURITY.md)                           | Vulnerability reporting, trust boundaries, and version policy                        |
 
 **Understanding and changing ALFC**
 
-| Document                                           | Purpose                                                          |
-| -------------------------------------------------- | ---------------------------------------------------------------- |
-| [ARCHITECTURE.md](ARCHITECTURE.md)                 | Components, request flow, startup and shutdown, data model       |
-| [CONTRIBUTING.md](CONTRIBUTING.md)                 | Toolchain, repository orientation, checks and pull requests      |
-| [common/PROTOCOL.md](common/PROTOCOL.md)           | WebSocket messages, validation and errors                        |
-| [common/COMPATIBILITY.md](common/COMPATIBILITY.md) | Client and protocol version compatibility                        |
-| [RELEASING.md](RELEASING.md)                       | Build targets, release artifacts and release gates               |
-| [ROADMAP.md](ROADMAP.md)                           | Implemented scope and proposed work                              |
-| [MAINTENANCE_REVIEW.md](MAINTENANCE_REVIEW.md)     | Historical mainline review findings and checks                   |
-| [PORTING_REVIEW.md](PORTING_REVIEW.md)             | Historical audit evidence, references and physical release gates |
-| [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)           | Community standards and contact                                  |
+| Document                                                                                     | Purpose                                                                                                                                                                                                                                                                                                                         |
+| -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [ARCHITECTURE.md](ARCHITECTURE.md)                                                           | Components, request flow, startup/shutdown, data model, trust boundary                                                                                                                                                                                                                                                          |
+| [CONTRIBUTING.md](CONTRIBUTING.md)                                                           | Toolchain, repository orientation, checks, conventions, pull requests                                                                                                                                                                                                                                                           |
+| [TESTING.md](TESTING.md)                                                                     | Test tiers, commands, placement, hardware-free rules, and limits                                                                                                                                                                                                                                                                |
+| [GLOSSARY.md](GLOSSARY.md)                                                                   | Shared terminology and writing conventions                                                                                                                                                                                                                                                                                      |
+| [common/PROTOCOL.md](common/PROTOCOL.md)                                                     | Normative WebSocket messages, state schema, validation, timeouts, errors                                                                                                                                                                                                                                                        |
+| [common/COMPATIBILITY.md](common/COMPATIBILITY.md)                                           | Client, protocol, platform, and optional-field compatibility                                                                                                                                                                                                                                                                    |
+| [RELEASING.md](RELEASING.md)                                                                 | Build targets, release artifacts, checklists, and release gates                                                                                                                                                                                                                                                                 |
+| [CHANGELOG.md](CHANGELOG.md)                                                                 | Version status, unreleased mainline summary, and release history                                                                                                                                                                                                                                                                |
+| [ROADMAP.md](ROADMAP.md)                                                                     | Implemented scope and proposed work                                                                                                                                                                                                                                                                                             |
+| [MAINTENANCE_REVIEW.md](MAINTENANCE_REVIEW.md)                                               | Historical mainline review findings and checks                                                                                                                                                                                                                                                                                  |
+| [PORTING_REVIEW.md](PORTING_REVIEW.md)                                                       | Historical audit evidence, references, and physical release gates                                                                                                                                                                                                                                                               |
+| [AGENTS.md](AGENTS.md)                                                                       | Contributor contracts; nested source-only notes: [server/AGENTS.md](https://github.com/ThatMarko/alfc/blob/master/server/AGENTS.md), [server/native/AGENTS.md](https://github.com/ThatMarko/alfc/blob/master/server/native/AGENTS.md), [bootstrap/AGENTS.md](https://github.com/ThatMarko/alfc/blob/master/bootstrap/AGENTS.md) |
+| [integration/README.md](https://github.com/ThatMarko/alfc/blob/master/integration/README.md) | Cross-client web/Qt protocol test setup and isolation (source tree)                                                                                                                                                                                                                                                             |
+| [tools/README.md](https://github.com/ThatMarko/alfc/blob/master/tools/README.md)             | Repository tooling reference (source tree)                                                                                                                                                                                                                                                                                      |
+| [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)                                                     | Community standards and contact                                                                                                                                                                                                                                                                                                 |
