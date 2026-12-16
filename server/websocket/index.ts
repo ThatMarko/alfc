@@ -33,6 +33,7 @@ const rejectedSockets = new WeakSet<ServerWebSocket<unknown>>();
 // other clients need.
 const MAX_CONNECTIONS = 16;
 const MAX_QUEUED_PER_SOCKET = 4;
+export const RAW_CALL_WAIT_MS = 6_000;
 const queuedBySocket = new Map<ServerWebSocket<unknown>, number>();
 let backpressureCheck: ReturnType<typeof setTimeout> | undefined;
 // Binary WebSocket messages are Buffers by default. Buffer.toString() would
@@ -170,6 +171,32 @@ function isFiniteNumber(value: unknown): value is number {
 
 function isBoolean(value: unknown): value is boolean {
   return typeof value === "boolean";
+}
+
+function waitForNativeCall<T>(promise: Promise<T>, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      console.warn(`[WebSocket] ${label} timed out.`);
+      reject(new Error(`${label} timed out`));
+    }, RAW_CALL_WAIT_MS);
+    promise.then(
+      (value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
 }
 
 function isIntegerInRange(
@@ -517,7 +544,10 @@ async function handleMessage(
           return rejectInvalidRange(ws, payload, powerLimits);
         }
 
-        await tune(powerLimits.pl1, powerLimits.pl2);
+        await waitForNativeCall(
+          tune(powerLimits.pl1, powerLimits.pl2),
+          "Native tune call",
+        );
         state.pl1 = powerLimits.pl1;
         state.pl2 = powerLimits.pl2;
         return persistAndPublishState(ws, payload);
@@ -526,7 +556,10 @@ async function handleMessage(
         const call = validateNativeCall(payload);
         if (typeof call === "string")
           return rejectInvalidPayload(ws, payload, call);
-        const result = await getCall(call.methodId, call.methodName, call.args);
+        const result = await waitForNativeCall(
+          getCall(call.methodId, call.methodName, call.args),
+          "Native get call",
+        );
         if (typeof result === "number" && !Number.isFinite(result)) {
           return sendError(ws, payload, "ACPI_ERROR: Get call failed");
         }
@@ -560,7 +593,10 @@ async function handleMessage(
           }
         }
 
-        await setCall(call.methodId, call.methodName, call.args);
+        await waitForNativeCall(
+          setCall(call.methodId, call.methodName, call.args),
+          "Native set call",
+        );
         if (call.methodName === "SetAIBoostStatus") {
           state.gpuBoost = call.args.Data === 1;
           return persistAndPublishState(ws, payload);

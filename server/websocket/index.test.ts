@@ -11,6 +11,7 @@ import { persistState, state } from "../state/index";
 import {
   publishActivity,
   publishState,
+  RAW_CALL_WAIT_MS,
   setServer,
   setServers,
   startWebSocketShutdown,
@@ -1488,6 +1489,75 @@ describe("websocket contract", () => {
       expect(ws.terminate).toHaveBeenCalledOnce();
     } finally {
       warnSpy.mockRestore();
+    }
+  });
+
+  it("bounds raw get, set, and tune calls so a stalled adapter cannot wedge the queue", async () => {
+    vi.useFakeTimers();
+    const warnSpy = vi
+      .spyOn(console, "warn")
+      .mockImplementation(() => undefined);
+    const stalled = () => new Promise<never>(() => undefined);
+    try {
+      const ws = createSocket();
+      mockedGetCall.mockReturnValueOnce(stalled());
+      const getRequest = dispatchMessage(ws, {
+        kind: MessageToServerKind.Get,
+        methodId: "70",
+        methodName: "GetCPUFanDuty",
+        requestId: "get-timeout",
+      });
+      await vi.advanceTimersByTimeAsync(RAW_CALL_WAIT_MS);
+      await getRequest;
+      expect(getLastSentJson(ws)).toEqual({
+        kind: MessageToClientKind.Error,
+        methodId: "70",
+        methodName: "GetCPUFanDuty",
+        requestId: "get-timeout",
+        data: "INTERNAL_ERROR: An unexpected error occurred",
+      });
+
+      mockedSetCall.mockReturnValueOnce(stalled());
+      const setRequest = dispatchMessage(ws, {
+        kind: MessageToServerKind.Set,
+        methodId: "129",
+        methodName: "SetAIBoostStatus",
+        data: { Data: 0 },
+        requestId: "set-timeout",
+      });
+      await vi.advanceTimersByTimeAsync(RAW_CALL_WAIT_MS);
+      await setRequest;
+      expect(state.gpuBoost).toBe(DEFAULT_STATE.gpuBoost);
+      expect(getLastSentJson(ws)).toEqual({
+        kind: MessageToClientKind.Error,
+        methodId: "129",
+        methodName: "SetAIBoostStatus",
+        requestId: "set-timeout",
+        data: "INTERNAL_ERROR: An unexpected error occurred",
+      });
+
+      mockedTune.mockReturnValueOnce(stalled());
+      const tuneRequest = dispatchMessage(ws, {
+        kind: MessageToServerKind.Tune,
+        data: { pl1: 45, pl2: 95 },
+        requestId: "tune-timeout",
+      });
+      await vi.advanceTimersByTimeAsync(RAW_CALL_WAIT_MS);
+      await tuneRequest;
+      expect(state.pl1).toBe(DEFAULT_STATE.pl1);
+      expect(getLastSentJson(ws)).toEqual({
+        kind: MessageToClientKind.Error,
+        requestId: "tune-timeout",
+        data: "INTERNAL_ERROR: An unexpected error occurred",
+      });
+
+      await dispatchMessage(ws, "ping");
+      expect(ws.send).toHaveBeenLastCalledWith("pong");
+      expect(warnSpy).toHaveBeenCalledTimes(3);
+    } finally {
+      warnSpy.mockRestore();
+      vi.clearAllTimers();
+      vi.useRealTimers();
     }
   });
 
