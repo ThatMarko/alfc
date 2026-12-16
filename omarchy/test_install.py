@@ -115,6 +115,83 @@ class InstallationTests(unittest.TestCase):
             manage.install(self.target, self.root / "incomplete-release/omarchy")
         self.assertEqual((self.target / "Widget.qml").read_bytes(), original)
 
+    def make_release(self, name):
+        release = self.root / name
+        module = release / "omarchy" / "module"
+        module.mkdir(parents=True)
+        (module / "Widget.qml").write_text(f"{name} widget")
+        (module / "Backend.qml").write_text(f"{name} backend")
+        protocol = release / "plasmoid/package/contents/ui/Protocol.js"
+        protocol.parent.mkdir(parents=True)
+        protocol.write_text(f"{name} protocol")
+        return release / "omarchy"
+
+    def test_upgrade_preserves_unrelated_directory_and_replaces_all_owned_files(self):
+        manage.install(self.target, self.source)
+        (self.target / "notes").mkdir()
+        (self.target / "notes" / "reminder.txt").write_text("keep this")
+        manage.install(self.target, self.make_release("release-two"))
+        self.assertEqual((self.target / "Widget.qml").read_text(),
+                         "release-two widget")
+        self.assertEqual((self.target / "Backend.qml").read_text(),
+                         "release-two backend")
+        self.assertEqual((self.target / "Protocol.js").read_text(),
+                         "release-two protocol")
+        self.assertEqual((self.target / "notes" / "reminder.txt").read_text(),
+                         "keep this")
+        self.assertEqual({entry.name for entry in self.target.parent.iterdir()},
+                         {self.target.name})
+
+    def test_interrupted_file_replacement_cannot_leave_mixed_module(self):
+        manage.install(self.target, self.source)
+        old = {name: (self.target / name).read_bytes() for name in manage.FILES}
+        new_source = self.make_release("release-two")
+        new = {
+            "Widget.qml": b"release-two widget",
+            "Backend.qml": b"release-two backend",
+            "Protocol.js": b"release-two protocol",
+        }
+        replacements = []
+        original_replace = Path.replace
+
+        def flaky_replace(path, destination):
+            replacements.append(Path(destination).name)
+            if len(replacements) == 2:
+                raise OSError("simulated interruption")
+            return original_replace(path, destination)
+
+        with mock.patch.object(Path, "replace", flaky_replace):
+            try:
+                manage.install(self.target, new_source)
+            except OSError:
+                pass
+        current = {name: (self.target / name).read_bytes() for name in manage.FILES}
+        self.assertIn(current, (old, new))
+
+    def test_interrupted_directory_swap_restores_previous_module(self):
+        manage.install(self.target, self.source)
+        old = {name: (self.target / name).read_bytes() for name in manage.FILES}
+        new_source = self.make_release("release-two")
+        renames = []
+        original_rename = Path.rename
+
+        def flaky_rename(path, destination):
+            renames.append(Path(destination).name)
+            if len(renames) == 2:
+                raise OSError("simulated interruption")
+            return original_rename(path, destination)
+
+        with mock.patch.object(manage, "_exchange_directories", return_value=False), \
+                mock.patch.object(Path, "rename", flaky_rename):
+            with self.assertRaises(OSError):
+                manage.install(self.target, new_source)
+        self.assertEqual(
+            {name: (self.target / name).read_bytes() for name in manage.FILES},
+            old,
+        )
+        self.assertEqual({entry.name for entry in self.target.parent.iterdir()},
+                         {self.target.name})
+
 
 if __name__ == "__main__":
     unittest.main()
