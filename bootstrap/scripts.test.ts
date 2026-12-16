@@ -85,6 +85,18 @@ async function listFiles(directory: string, prefix = ""): Promise<string[]> {
   return files.sort();
 }
 
+function tarFileEntries(listing: string, root: string): string[] {
+  const entries = listing
+    .trim()
+    .split("\n")
+    .filter((entry) => entry !== `${root}/`);
+  expect(entries.every((entry) => entry.startsWith(`${root}/`))).toBe(true);
+  return entries
+    .filter((entry) => !entry.endsWith("/"))
+    .map((entry) => entry.slice(root.length + 1))
+    .sort();
+}
+
 describe("Deterministic release archives", () => {
   it("uses the shared deterministic zip writer in build.bat", async () => {
     const source = await readFile(
@@ -1698,29 +1710,14 @@ exit 0
         directory,
         "dist/alfc-v2.0.0-linux-x64.tar.gz",
       );
-      const { stdout } = await execute("tar", ["-tzf", archivePath]);
-      for (const name of [
-        "alfc",
-        "frontend/index.html",
-        "install.sh",
-        "alfc.service",
-        "plasmoid/package/metadata.json",
-        "plasmoid/package/contents/ui/Protocol.js",
-        "omarchy/install.sh",
-        "omarchy/uninstall.sh",
-        "omarchy/manage.py",
-        "omarchy/module/Widget.qml",
-        "omarchy/module/Backend.qml",
-        "LINUX.md",
-        "RELEASING.md",
-        "SECURITY.md",
-        "assets/screenshot.png",
-        "common/PROTOCOL.md",
-        "common/COMPATIBILITY.md",
-        "aur/README.md",
-      ])
-        expect(stdout).toContain("alfc-v2.0.0-linux-x64/" + name);
-      expect(stdout).not.toContain(".tar.gz");
+      const { stdout: buildTarListing } = await execute("tar", [
+        "-tzf",
+        archivePath,
+      ]);
+      expect(tarFileEntries(buildTarListing, "alfc-v2.0.0-linux-x64")).toEqual(
+        expectedStagedFiles,
+      );
+      expect(buildTarListing).not.toContain(".tar.gz");
       const firstHash = createHash("sha256")
         .update(await readFile(archivePath))
         .digest("hex");
@@ -1892,18 +1889,12 @@ exit 0
       const plasmoidArchive = path.join(directory, "org.kde.alfc.plasmoid");
       const firstTar = await readFile(releaseTar);
       const firstPlasmoid = await readFile(plasmoidArchive);
-      const tarEntries = stdout
-        .trim()
-        .split("\n")
-        .filter((entry) => entry !== "alfc-v2.0.0-linux-x64/");
+      const { stdout: releaseTarListing } = await execute("tar", [
+        "-tzf",
+        releaseTar,
+      ]);
       expect(
-        tarEntries.every((entry) => entry.startsWith("alfc-v2.0.0-linux-x64/")),
-      ).toBe(true);
-      expect(
-        tarEntries
-          .filter((entry) => !entry.endsWith("/"))
-          .map((entry) => entry.slice("alfc-v2.0.0-linux-x64/".length))
-          .sort(),
+        tarFileEntries(releaseTarListing, "alfc-v2.0.0-linux-x64"),
       ).toEqual(expectedStagedFiles);
       const { stdout: zipEntries } = await execute("python3", [
         "-c",
