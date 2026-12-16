@@ -1321,7 +1321,7 @@ describe("fan-control", () => {
 
       expect(unhandled).toBe(0);
       expect(warning).toHaveBeenCalledWith(
-        "[FanControl] Deferred fail-hot fan write failed:",
+        "[FanControl] Deferred fan write failed:",
         expect.any(Error),
       );
     } finally {
@@ -1407,6 +1407,319 @@ describe("fan-control", () => {
         }),
       );
     } finally {
+      warning.mockRestore();
+    }
+  });
+
+  it("bounds a stalled startup duty write and keeps the cycle lock releasable", async () => {
+    const warning = vi
+      .spyOn(console, "warn")
+      .mockImplementation(() => undefined);
+    state.doFixedSpeed = true;
+    state.fixedPercentage = 50;
+    let releaseDuty: (() => void) | undefined;
+    let dutyCalls = 0;
+    mockedSetCall.mockImplementation((_id, methodName) => {
+      if (methodName === "SetFixedFanSpeed" || methodName === "SetGPUFanDuty") {
+        dutyCalls++;
+        if (dutyCalls === 1) {
+          return new Promise<void>((resolve) => {
+            releaseDuty = resolve;
+          });
+        }
+      }
+      return Promise.resolve();
+    });
+    try {
+      const start = fanControl();
+      await vi.advanceTimersByTimeAsync(1_000);
+      await start;
+      expect(dutyCalls).toBe(1);
+
+      await vi.advanceTimersByTimeAsync(CYCLE_DURATION);
+      expect(dutyCalls).toBe(1);
+      expect(mockedPublishActivity).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          appliedSpeed: null,
+          target: 50,
+          sensorFailure: false,
+        }),
+      );
+
+      await vi.advanceTimersByTimeAsync(2 * CYCLE_DURATION);
+      expect(dutyCalls).toBe(1);
+      expect(mockedPublishActivity.mock.calls.length).toBeGreaterThanOrEqual(2);
+
+      releaseDuty?.();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(mockedSetCall.mock.calls.slice(4, 6)).toEqual([
+        ["0x6b", "SetFixedFanSpeed", { Data: fanPercentToSpeed(50) }],
+        ["0x47", "SetGPUFanDuty", { Data: fanPercentToSpeed(50) }],
+      ]);
+    } finally {
+      releaseDuty?.();
+      warning.mockRestore();
+    }
+  });
+
+  it("bounds automatic cycle writes when a native duty call stalls", async () => {
+    const warning = vi
+      .spyOn(console, "warn")
+      .mockImplementation(() => undefined);
+    await fanControl();
+    mockedSetCall.mockClear();
+    mockedPublishActivity.mockClear();
+    let releaseDuty: (() => void) | undefined;
+    let dutyCalls = 0;
+    mockedSetCall.mockImplementation((_id, methodName) => {
+      if (methodName === "SetFixedFanSpeed" || methodName === "SetGPUFanDuty") {
+        dutyCalls++;
+        if (dutyCalls === 1) {
+          return new Promise<void>((resolve) => {
+            releaseDuty = resolve;
+          });
+        }
+      }
+      return Promise.resolve();
+    });
+    try {
+      await vi.advanceTimersByTimeAsync(CYCLE_DURATION + 2_500);
+      expect(dutyCalls).toBe(1);
+      expect(mockedPublishActivity).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          appliedSpeed: null,
+          target: 15,
+          sensorFailure: false,
+        }),
+      );
+
+      const published = mockedPublishActivity.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(2 * CYCLE_DURATION);
+      expect(dutyCalls).toBe(1);
+      expect(mockedPublishActivity.mock.calls.length).toBeGreaterThan(
+        published,
+      );
+
+      releaseDuty?.();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(mockedSetCall.mock.calls.slice(0, 2)).toEqual([
+        ["0x6b", "SetFixedFanSpeed", { Data: fanPercentToSpeed(15) }],
+        ["0x47", "SetGPUFanDuty", { Data: fanPercentToSpeed(15) }],
+      ]);
+    } finally {
+      releaseDuty?.();
+      warning.mockRestore();
+    }
+  });
+
+  it("bounds a stalled critical emergency write while retaining fail-safe telemetry", async () => {
+    const warning = vi
+      .spyOn(console, "warn")
+      .mockImplementation(() => undefined);
+    state.doFixedSpeed = true;
+    state.fixedPercentage = 0;
+    await fanControl();
+    await vi.advanceTimersByTimeAsync(CYCLE_DURATION);
+    expect(mockedSetCall).toHaveBeenLastCalledWith("0x47", "SetGPUFanDuty", {
+      Data: fanPercentToSpeed(0),
+    });
+    mockedSetCall.mockClear();
+    mockedPublishActivity.mockClear();
+    let releaseDuty: (() => void) | undefined;
+    let dutyCalls = 0;
+    mockedSetCall.mockImplementation((_id, methodName) => {
+      if (methodName === "SetFixedFanSpeed" || methodName === "SetGPUFanDuty") {
+        dutyCalls++;
+        if (dutyCalls === 1) {
+          return new Promise<void>((resolve) => {
+            releaseDuty = resolve;
+          });
+        }
+      }
+      return Promise.resolve();
+    });
+    try {
+      mockTemperatures(96, 30);
+      await vi.advanceTimersByTimeAsync(CYCLE_DURATION + 1_500);
+      expect(dutyCalls).toBe(1);
+      expect(mockedPublishActivity).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          appliedSpeed: null,
+          target: 100,
+          sensorFailure: false,
+        }),
+      );
+
+      const published = mockedPublishActivity.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(CYCLE_DURATION);
+      expect(dutyCalls).toBe(1);
+      expect(mockedPublishActivity.mock.calls.length).toBeGreaterThan(
+        published,
+      );
+      expect(mockedPublishActivity).toHaveBeenLastCalledWith(
+        expect.objectContaining({ appliedSpeed: null, target: 100 }),
+      );
+
+      releaseDuty?.();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(mockedSetCall.mock.calls[0]).toEqual([
+        "0x6b",
+        "SetFixedFanSpeed",
+        { Data: fanPercentToSpeed(100) },
+      ]);
+    } finally {
+      releaseDuty?.();
+      warning.mockRestore();
+    }
+  });
+
+  it("bounds a stalled 5-minute reinitialization and does not stack retries", async () => {
+    const warning = vi
+      .spyOn(console, "warn")
+      .mockImplementation(() => undefined);
+    state.doFixedSpeed = true;
+    state.fixedPercentage = 50;
+    await fanControl();
+    await vi.advanceTimersByTimeAsync(CYCLE_DURATION);
+    mockedSetCall.mockClear();
+    mockedPublishActivity.mockClear();
+    let releaseInit: (() => void) | undefined;
+    mockedSetCall.mockImplementation((_id, methodName) => {
+      if (methodName === "SetSuperQuiet" && releaseInit === undefined) {
+        return new Promise<void>((resolve) => {
+          releaseInit = resolve;
+        });
+      }
+      return Promise.resolve();
+    });
+    try {
+      await vi.advanceTimersByTimeAsync(5 * 60_000 + 1_500);
+      expect(
+        mockedSetCall.mock.calls.filter((call) => call[1] === "SetSuperQuiet"),
+      ).toHaveLength(1);
+
+      await vi.advanceTimersByTimeAsync(2 * CYCLE_DURATION);
+      expect(mockedPublishActivity.mock.calls.length).toBeGreaterThanOrEqual(1);
+
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      expect(
+        mockedSetCall.mock.calls.filter((call) => call[1] === "SetSuperQuiet"),
+      ).toHaveLength(1);
+      expect(warning).toHaveBeenCalled();
+
+      releaseInit?.();
+      await vi.advanceTimersByTimeAsync(0);
+    } finally {
+      releaseInit?.();
+      warning.mockRestore();
+    }
+  });
+
+  it("handles a failed collection after a manual write lands during the read", async () => {
+    const warning = vi
+      .spyOn(console, "warn")
+      .mockImplementation(() => undefined);
+    state.doFixedSpeed = true;
+    state.fixedPercentage = 0;
+    await fanControl();
+    await vi.advanceTimersByTimeAsync(CYCLE_DURATION);
+    mockedSetCall.mockClear();
+    mockedPublishActivity.mockClear();
+    let releaseRead: ((value: number) => void) | undefined;
+    mockedGetCall.mockImplementationOnce(
+      () =>
+        new Promise<number>((resolve) => {
+          releaseRead = resolve;
+        }),
+    );
+    await vi.advanceTimersByTimeAsync(CYCLE_DURATION);
+    await applyFixedFan(0);
+    mockedSetCall.mockClear();
+    try {
+      releaseRead?.(Number.NaN);
+      await vi.advanceTimersByTimeAsync(10);
+      expect(mockedSetCall.mock.calls).toEqual([
+        ["0x6b", "SetFixedFanSpeed", { Data: fanPercentToSpeed(100) }],
+        ["0x47", "SetGPUFanDuty", { Data: fanPercentToSpeed(100) }],
+      ]);
+      expect(mockedPublishActivity).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          appliedSpeed: 100,
+          target: 100,
+          sensorFailure: true,
+        }),
+      );
+    } finally {
+      releaseRead?.(Number.NaN);
+      warning.mockRestore();
+    }
+  });
+
+  it("queues fail-hot recovery after a pending manual write when sensors fail", async () => {
+    const warning = vi
+      .spyOn(console, "warn")
+      .mockImplementation(() => undefined);
+    state.doFixedSpeed = true;
+    state.fixedPercentage = 0;
+    await fanControl();
+    await vi.advanceTimersByTimeAsync(CYCLE_DURATION);
+    mockedSetCall.mockClear();
+    mockedPublishActivity.mockClear();
+    let releaseRead: ((value: number) => void) | undefined;
+    mockedGetCall.mockImplementationOnce(
+      () =>
+        new Promise<number>((resolve) => {
+          releaseRead = resolve;
+        }),
+    );
+    await vi.advanceTimersByTimeAsync(CYCLE_DURATION);
+    let releaseManual: (() => void) | undefined;
+    let dutyCalls = 0;
+    mockedSetCall.mockImplementation((_id, methodName) => {
+      if (methodName === "SetFixedFanSpeed" || methodName === "SetGPUFanDuty") {
+        dutyCalls++;
+        if (dutyCalls === 1) {
+          return new Promise<void>((resolve) => {
+            releaseManual = resolve;
+          });
+        }
+      }
+      return Promise.resolve();
+    });
+    const manual = applyFixedFan(0);
+    await vi.advanceTimersByTimeAsync(0);
+    try {
+      releaseRead?.(Number.NaN);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(mockedPublishActivity).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          appliedSpeed: null,
+          target: 100,
+          sensorFailure: true,
+        }),
+      );
+
+      releaseManual?.();
+      await vi.advanceTimersByTimeAsync(0);
+      await manual;
+      await vi.advanceTimersByTimeAsync(0);
+      expect(
+        mockedSetCall.mock.calls
+          .filter(
+            (call) =>
+              call[1] === "SetFixedFanSpeed" || call[1] === "SetGPUFanDuty",
+          )
+          .map((call) => call[2]?.Data),
+      ).toEqual([
+        fanPercentToSpeed(0),
+        fanPercentToSpeed(0),
+        fanPercentToSpeed(100),
+        fanPercentToSpeed(100),
+      ]);
+    } finally {
+      releaseRead?.(Number.NaN);
+      releaseManual?.();
+      await manual.catch(() => undefined);
       warning.mockRestore();
     }
   });
